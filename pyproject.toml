@@ -5,9 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gen3"
 version = "0.1.0"
-description = "A Kinova Gen3 with a Robotiq 2F-140 behind one interface (Kortex API backend; ROS 2 planned)"
-# 3.12 and numpy 1.26: ROS 2 Jazzy's, the oldest this runs on (.venv and the Kortex image:
-# Python 3.15, numpy 2.5)
+description = "A Kinova Gen3 with a Robotiq 2F-140 behind one interface (Kortex API and MuJoCo backends)"
+# 3.12 and numpy 1.26: Ubuntu 24.04's (and ROS 2 Jazzy's, on the ros branch); tested on
+# Python 3.15, numpy 2.5 (.venv and the Kortex image)
 requires-python = ">=3.12"
 dependencies = ["numpy>=1.26"]
 

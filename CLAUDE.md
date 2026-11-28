@@ -9,7 +9,7 @@ of anything task- or project-specific.
   the arm's `KServerException` is a False, not raised), take a
   `cancel` Event (stop the arm, raise `Cancelled`). Callers rely on that to preempt.
   Also `follow` (waypoints), `move_until_contact`/`send_twist` (velocity),
-  `reachable`/`joints_for` (IK), `camera_intrinsics`; the `ros` backend owes them too.
+  `reachable`/`joints_for` (IK), `camera_intrinsics`; every backend owes them.
 - `gen3/poses.py`: grip point ↔ flange (`tcp_offset`), fingers-down angles
   `(180, 0, yaw − 90)`. From the thesis, checked against its MuJoCo model, not yet
   on the arm.
@@ -36,26 +36,11 @@ of anything task- or project-specific.
   `RemoteArm` is an `Arm`; `stop()` uses its own connection.
 - `gen3/capture.py`: `python -m gen3.capture`, read-only: colour, depth, poses and
   calibration per viewpoint, for perception work off the arm.
-- `viewer/` + `docker/viewer.Dockerfile` + `docker/compose.yaml`: the Foxglove viewer (ROS 2
-  node publishing joint states and camera, robot_state_publisher, foxglove_bridge on 8765).
-  Read-only session (`connect(read_only=True)`); `--source fake|standin` need no arm; with no
-  arm it retries every 3 s. kortex_api (protobuf 3.20) lives in /opt/gen3-venv
-  (system site packages for rclpy), apart from ROS's Python. The bridge (3.x) speaks
-  `foxglove.sdk.v1`, not the older `foxglove.websocket.v1`.
-- A `ros` backend (ros2_kortex + MoveIt 2) is planned behind the same interface (its simulator would be ros2_kortex's Gazebo; `sim` is for the Kortex path); one
-  backend per session. Its environment is `docker/ros2_kortex.Dockerfile`: ROS 2 Jazzy with
-  ros2_kortex's jazzy branch, what Kinova supports (chosen over Lyrical, the newest, for that;
-  Lyrical builds by build args, but Kinova's kortex_bringup cannot configure its controllers
-  there: its controller manager no longer passes its parameters file on). The driver is not on
-  apt for Jazzy on any processor, so it is built from source. Built and smoke-tested on
-  arm64 too: upstream's two CMake files fetch Kinova's C++
-  library for x86-64 only, and `docker/ros2_kortex/patch_arch.py` swaps in Kinova's
-  2.8.0 arm64 build. The choice is made before `project()`, where CMake's processor
-  variables are still empty, so it asks `cmake_host_system_information(OS_PLATFORM)`.
+- The ROS 2 side (a `ros` backend on ros2_kortex + MoveIt 2, its Docker environment, and the Foxglove viewer) is on the `ros` branch, a MIGRATION TODO; main has no ROS.
 
 Environment: `kortex_api` 2.8.0 (the newest 2.x; 3.x is for Link arms, no TCP transport, refused by `connect()`) pins protobuf ≤ 3.20: pure Python above 3.10.
 Versions: the newest wherever nothing holds them back: `.venv` and `docker/kortex.Dockerfile` are Python
-3.15; the ROS images are Jazzy's 3.12 (so `requires-python >= 3.12`, numpy >= 1.26). Tests: `.venv/bin/python -m pytest -q tests`. `connect()` time-limits the Kortex TCP connect (`connect_timeout_s`), which otherwise has none.
+3.15; `requires-python >= 3.12` and numpy >= 1.26 (Ubuntu 24.04's, and ROS 2 Jazzy's on the `ros` branch). Tests: `.venv/bin/python -m pytest -q tests`. `connect()` time-limits the Kortex TCP connect (`connect_timeout_s`), which otherwise has none.
 
 Nothing has run on the real arm yet: README "Before trusting it on the arm" lists
 what to check first.
