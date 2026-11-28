@@ -43,18 +43,19 @@ of anything task- or project-specific.
   (system site packages for rclpy), apart from ROS's Python. The bridge (3.x) speaks
   `foxglove.sdk.v1`, not the older `foxglove.websocket.v1`.
 - A `ros` backend (ros2_kortex + MoveIt 2) is planned behind the same interface (its simulator would be ros2_kortex's Gazebo; `sim` is for the Kortex path); one
-  backend per session. Its environment is `docker/ros2_kortex.Dockerfile` (ROS 2 Lyrical,
-  ros2_kortex main; Jazzy by build args), built and smoke-tested on arm64 too. On Lyrical the
-  controller manager no longer passes its parameters file to controllers: spawn each with
-  `--param-file` (Kinova's kortex_bringup does not, so its controllers fail to configure).
-  arm64: upstream's two CMake files fetch Kinova's C++
+  backend per session. Its environment is `docker/ros2_kortex.Dockerfile`: ROS 2 Jazzy with
+  ros2_kortex's jazzy branch, what Kinova supports (chosen over Lyrical, the newest, for that;
+  Lyrical builds by build args, but Kinova's kortex_bringup cannot configure its controllers
+  there: its controller manager no longer passes its parameters file on). The driver is not on
+  apt for Jazzy on any processor, so it is built from source. Built and smoke-tested on
+  arm64 too: upstream's two CMake files fetch Kinova's C++
   library for x86-64 only, and `docker/ros2_kortex/patch_arch.py` swaps in Kinova's
   2.8.0 arm64 build. The choice is made before `project()`, where CMake's processor
   variables are still empty, so it asks `cmake_host_system_information(OS_PLATFORM)`.
 
 Environment: `kortex_api` 2.8.0 (the newest 2.x; 3.x is for Link arms, no TCP transport, refused by `connect()`) pins protobuf ≤ 3.20: pure Python above 3.10.
-Newest everywhere: `.venv` and `docker/kortex.Dockerfile` are Python 3.15, the ROS images Lyrical's 3.14
-(so `requires-python >= 3.14`). Tests: `.venv/bin/python -m pytest -q tests`. `connect()` time-limits the Kortex TCP connect (`connect_timeout_s`), which otherwise has none.
+Versions: the newest wherever nothing holds them back: `.venv` and `docker/kortex.Dockerfile` are Python
+3.15; the ROS images are Jazzy's 3.12 (so `requires-python >= 3.12`, numpy >= 1.26). Tests: `.venv/bin/python -m pytest -q tests`. `connect()` time-limits the Kortex TCP connect (`connect_timeout_s`), which otherwise has none.
 
 Nothing has run on the real arm yet: README "Before trusting it on the arm" lists
 what to check first.

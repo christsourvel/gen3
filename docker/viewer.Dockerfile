@@ -2,7 +2,7 @@
 # colour stream, served by foxglove_bridge on port 8765 (viewer/). Read-only: it can
 # run next to whatever drives the arm.
 #
-# Builds on gen3-ros2-kortex (docker/ros2_kortex.Dockerfile: ROS 2 Lyrical and
+# Builds on gen3-ros2-kortex (docker/ros2_kortex.Dockerfile: ROS 2 Jazzy and
 # kortex_description) and adds foxglove_bridge, OpenCV, and gen3 with Kinova's Kortex
 # Python API in a venv: kortex_api pins protobuf 3.20, which stays out of ROS's Python.
 #
