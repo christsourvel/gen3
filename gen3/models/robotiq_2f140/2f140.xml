@@ -1,0 +1,134 @@
+<mujoco model="robotiq_2f140">
+  <!-- The Robotiq 2F-140, the lab's gripper, written from Robotiq's description in
+       ros2_robotiq_gripper (robotiq_description/urdf/robotiq_2f_140_macro.urdf.xacro):
+       its joint origins, mimic ratios, inertias and meshes (assets/, unchanged; licence:
+       LICENSE, BSD-3-Clause, PickNik Robotics). The mimic joints are equality
+       constraints here. Its fingertips: 212.0 mm from the base open, 235.7 mm closed
+       (Robotiq's manual: 209.8 and 233.3; the same 23.5 mm drop, see gen3/gripper.py);
+       its box pads open to 128.5 mm, the real fingertips to 140.
+
+       Names follow MuJoCo Menagerie's 2F-85 (base_mount, pinch, right_driver_joint,
+       left_pad and right_pad, fingers_actuator taking 0..255), so code written for the
+       one runs the other. The base is turned as Menagerie's 2F-85 base is: the fingers
+       close along the pinch site's y, and along the mount's x. The pinch site is
+       Robotiq's tool centre point: between the fingertips, closed all the way.
+       Robotiq's coupling (10.8 mm, as in Menagerie's 2F-85; the manual's table 6.2.3:
+       244.0 - 233.3 = 10.7) sits between the mount and the base.
+
+       Only the pads and the base collide with the world: the linkage's meshes are
+       for the eye, and do not catch on what the pads hold. -->
+  <compiler angle="radian" meshdir="assets" autolimits="true" eulerseq="XYZ"/>
+  <option cone="elliptic" impratio="10"/>
+
+  <default>
+    <default class="2f140">
+      <joint damping="0.05" armature="0.001"/>
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="2" rgba="0.12 0.12 0.12 1"/>
+      </default>
+      <default class="collision">
+        <geom type="mesh" group="3"/>
+      </default>
+      <!-- The fingertip pads are what touches a part: drawn (group 0, dark rubber),
+           so that what is seen is what grips. Left in the collision group only,
+           they were invisible past the drawn fingers' ends (2026-11-25). -->
+      <default class="pad">
+        <geom type="box" group="0" condim="4" friction="1.0 0.01 0.001" priority="1"
+              solimp="0.95 0.99 0.001" solref="0.004 1" rgba="0.22 0.22 0.24 1"/>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <mesh name="base" file="robotiq_2f_140_base_link.stl"/>
+    <mesh name="outer_knuckle" file="robotiq_2f_140_outer_knuckle.stl"/>
+    <mesh name="outer_finger" file="robotiq_2f_140_outer_finger.stl"/>
+    <mesh name="inner_finger" file="robotiq_2f_140_inner_finger.stl"/>
+    <mesh name="inner_knuckle" file="robotiq_2f_140_inner_knuckle.stl"/>
+  </asset>
+
+  <worldbody>
+    <body name="base_mount" childclass="2f140">
+      <body name="base" pos="0 0 0.0108" euler="0 0 -1.5707963267948966">
+        <inertial pos="8.625e-08 -4.6583e-06 0.03145" mass="0.22652"
+                  fullinertia="0.00020005 0.00017832 0.00013478 -4.2442e-10 -2.9069e-10 -3.4402e-08"/>
+        <geom class="visual" mesh="base"/>
+        <geom class="collision" mesh="base"/>
+        <site name="pinch" pos="0 0 0.2357" type="sphere" group="5" rgba="0.9 0.9 0.9 1" size="0.005"/>
+
+        <!-- One side: the URDF's finger_joint drives it (0 open, 0.7 closed). -->
+        <body name="right_driver" pos="0 -0.030601 0.054905" euler="2.2957963267948966 0 0">
+          <inertial pos="-0.0002 0.0199435877845359 0.0292245259211331" mass="0.00853198276973456"
+                    fullinertia="2.89328108496468e-06 1.86719750325683e-06 1.21905238907251e-06 -1.57935047237397e-19 -1.93980378593255e-19 -1.21858577871576e-06"/>
+          <joint name="right_driver_joint" axis="-1 0 0" range="0 0.7"/>
+          <geom class="visual" mesh="outer_knuckle"/>
+          <body name="right_outer_finger" pos="0 0.01821998610742 0.0260018192872234">
+            <inertial pos="0.00030115855001899 0.0373907951953854 -0.0208027427000385" mass="0.022614240507152"
+                      fullinertia="1.52518312458174e-05 6.17694243867776e-06 1.16494917907219e-05 9.76583423954399e-10 -5.43838577022588e-10 6.78636130740228e-06"/>
+            <geom class="visual" mesh="outer_finger"/>
+            <body name="right_follower" pos="0 0.0817554015893473 -0.0282203446692936" euler="-0.725 0 0">
+              <inertial pos="0.0003 0.0160078233491243 -0.0136945669206257" mass="0.0104003125914103"
+                        fullinertia="2.71909453810972e-06 7.69100314106116e-07 2.30315190420171e-06 1.35402465472579e-21 -7.1817349065269e-22 6.74715432769696e-07"/>
+              <joint name="right_follower_joint" axis="1 0 0" range="-0.8757 0.8757"/>
+              <geom class="visual" mesh="inner_finger"/>
+              <body name="right_pad" pos="0 0.0457554015893473 -0.0272203446692936">
+                <geom class="pad" size="0.015 0.035 0.00375" mass="0.01"/>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="right_spring_link" pos="0 -0.0127 0.06142" euler="2.2957963267948966 0 0">
+          <inertial pos="0.000123011831763771 0.0507850843201817 0.00103968640075166" mass="0.0271177346495152"
+                    fullinertia="2.61910379223783e-05 2.8270243746167e-06 2.83695868220296e-05 -2.43616858946494e-07 -6.37789906117123e-09 -5.37200748039765e-07"/>
+          <joint name="right_spring_link_joint" axis="1 0 0" range="-0.8757 0.8757"/>
+          <geom class="visual" mesh="inner_knuckle"/>
+        </body>
+
+        <!-- The other side, mirrored. -->
+        <body name="left_driver" pos="0 0.030601 0.054905" euler="2.2957963267948966 0 3.141592653589793">
+          <inertial pos="-0.0002 0.0199435877845359 0.0292245259211331" mass="0.00853198276973456"
+                    fullinertia="2.89328108496468e-06 1.86719750325683e-06 1.21905238907251e-06 -1.57935047237397e-19 -1.93980378593255e-19 -1.21858577871576e-06"/>
+          <joint name="left_driver_joint" axis="1 0 0" range="-0.725 0.725"/>
+          <geom class="visual" mesh="outer_knuckle"/>
+          <body name="left_outer_finger" pos="0 0.01821998610742 0.0260018192872234">
+            <inertial pos="0.00030115855001899 0.0373907951953854 -0.0208027427000385" mass="0.022614240507152"
+                      fullinertia="1.52518312458174e-05 6.17694243867776e-06 1.16494917907219e-05 9.76583423954399e-10 -5.43838577022588e-10 6.78636130740228e-06"/>
+            <geom class="visual" mesh="outer_finger"/>
+            <body name="left_follower" pos="0 0.0817554015893473 -0.0282203446692936" euler="-0.725 0 0">
+              <inertial pos="0.0003 0.0160078233491243 -0.0136945669206257" mass="0.0104003125914103"
+                        fullinertia="2.71909453810972e-06 7.69100314106116e-07 2.30315190420171e-06 1.35402465472579e-21 -7.1817349065269e-22 6.74715432769696e-07"/>
+              <joint name="left_follower_joint" axis="1 0 0" range="-0.8757 0.8757"/>
+              <geom class="visual" mesh="inner_finger"/>
+              <body name="left_pad" pos="0 0.0457554015893473 -0.0272203446692936">
+                <geom class="pad" size="0.015 0.035 0.00375" mass="0.01"/>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="left_spring_link" pos="0 0.0127 0.06142" euler="2.2957963267948966 0 -3.141592653589793">
+          <inertial pos="0.000123011831763771 0.0507850843201817 0.00103968640075166" mass="0.0271177346495152"
+                    fullinertia="2.61910379223783e-05 2.8270243746167e-06 2.83695868220296e-05 -2.43616858946494e-07 -6.37789906117123e-09 -5.37200748039765e-07"/>
+          <joint name="left_spring_link_joint" axis="1 0 0" range="-0.8757 0.8757"/>
+          <geom class="visual" mesh="inner_knuckle"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <!-- The URDF's mimic joints: each follows the driving joint by its ratio. -->
+  <equality>
+    <joint joint1="right_follower_joint" joint2="right_driver_joint" polycoef="0 1 0 0 0" solimp="0.95 0.99 0.001" solref="0.005 1"/>
+    <joint joint1="right_spring_link_joint" joint2="right_driver_joint" polycoef="0 -1 0 0 0" solimp="0.95 0.99 0.001" solref="0.005 1"/>
+    <joint joint1="left_driver_joint" joint2="right_driver_joint" polycoef="0 -1 0 0 0" solimp="0.95 0.99 0.001" solref="0.005 1"/>
+    <joint joint1="left_follower_joint" joint2="right_driver_joint" polycoef="0 1 0 0 0" solimp="0.95 0.99 0.001" solref="0.005 1"/>
+    <joint joint1="left_spring_link_joint" joint2="right_driver_joint" polycoef="0 -1 0 0 0" solimp="0.95 0.99 0.001" solref="0.005 1"/>
+  </equality>
+
+  <!-- A position actuator on the driving joint, taking 0 (open) .. 255 (closed) as
+       Menagerie's 2F-85 does: 255 is 0.7 rad. Its torque is capped, so the pads
+       squeeze what they close on with a bounded force. -->
+  <actuator>
+    <general name="fingers_actuator" joint="right_driver_joint" ctrlrange="0 255"
+             forcerange="-3 3" gaintype="fixed" biastype="affine" gainprm="0.0549 0 0" biasprm="0 -20 -0.5"/>
+  </actuator>
+</mujoco>

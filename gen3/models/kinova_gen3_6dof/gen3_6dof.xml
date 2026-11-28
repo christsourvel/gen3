@@ -1,0 +1,103 @@
+<!-- The Kinova Gen3 6-DOF arm with the vision module in its bracelet.
+     Kinematics, inertia and meshes from Kinova's kortex_description
+     (ros2_kortex, arms/gen3/6dof), BSD-3-Clause (LICENSE). Written in the
+     style of the Menagerie 7-DOF model in ../kinova_gen3. The tool site and
+     the wrist camera are where the URDF puts end_effector_link and
+     camera_color_frame. -->
+<mujoco model="gen3_6dof">
+  <compiler angle="radian" meshdir="assets"/>
+
+  <option integrator="implicitfast"/>
+
+  <default>
+    <default class="visual">
+      <geom type="mesh" contype="0" conaffinity="0" group="2" rgba="0.75294 0.75294 0.75294 1"/>
+    </default>
+    <default class="collision">
+      <geom type="mesh" group="3"/>
+    </default>
+    <joint armature="0.1"/>
+    <default class="large_actuator">
+      <position kp="2000" kv="100" forcerange="-105 105"/>
+    </default>
+    <default class="small_actuator">
+      <position kp="500" kv="50" forcerange="-52 52"/>
+    </default>
+    <site size="0.001" rgba="0.5 0.5 0.5 0.3" group="4"/>
+  </default>
+
+  <asset>
+    <mesh name="base_link" file="base_link.stl"/>
+    <mesh name="shoulder_link" file="shoulder_link.stl"/>
+    <mesh name="bicep_link" file="bicep_link.stl"/>
+    <mesh name="forearm_link" file="forearm_link.stl"/>
+    <mesh name="spherical_wrist_1_link" file="spherical_wrist_1_link.stl"/>
+    <mesh name="spherical_wrist_2_link" file="spherical_wrist_2_link.stl"/>
+    <mesh name="bracelet_with_vision_link" file="bracelet_with_vision_link.stl"/>
+  </asset>
+
+  <worldbody>
+    <body name="base_link">
+      <inertial pos="-0.000648 -0.000166 0.084487" mass="1.697" fullinertia="0.004622 0.004495 0.002079 9e-06 6e-05 9e-06"/>
+      <geom class="visual" mesh="base_link"/>
+      <geom class="collision" mesh="base_link"/>
+      <body name="shoulder_link" pos="0 0 0.15643" quat="-3.67321e-06 -1 0 0">
+        <inertial pos="-2.3E-05 -0.010364 -0.07336" mass="1.377" fullinertia="0.00457 0.004831 0.001409 1e-06 2e-06 0.000448"/>
+        <joint name="joint_1"/>
+        <geom class="visual" mesh="shoulder_link"/>
+        <geom class="collision" mesh="shoulder_link"/>
+        <body name="bicep_link" pos="0 0.005375 -0.12838" quat="0.707105 0.707108 0 0">
+          <inertial pos="3.5E-05 -0.208207 -0.01889" mass="1.262" fullinertia="0.046752 0.00085 0.047188 -9e-06 0 -9.8e-05"/>
+          <joint name="joint_2" range="-2.24 2.24"/>
+          <geom class="visual" mesh="bicep_link"/>
+          <geom class="collision" mesh="bicep_link"/>
+          <body name="forearm_link" pos="0 -0.41 0" quat="-3.67321e-06 1 0 0">
+            <inertial pos="1.8E-05 0.076168 -0.01397" mass="0.93" fullinertia="0.008292 0.000628 0.008464 -1e-06 0 0.000432"/>
+            <joint name="joint_3" range="-2.57 2.57"/>
+            <geom class="visual" mesh="forearm_link"/>
+            <geom class="collision" mesh="forearm_link"/>
+            <body name="spherical_wrist_1_link" pos="0 0.20843 -0.006375" quat="0.707105 0.707108 0 0">
+              <inertial pos="-1E-06 0.008486 -0.062937" mass="0.6781" fullinertia="0.001645 0.001666 0.000389 0 0 -0.000234"/>
+              <joint name="joint_4"/>
+              <geom class="visual" mesh="spherical_wrist_1_link"/>
+              <geom class="collision" mesh="spherical_wrist_1_link"/>
+              <body name="spherical_wrist_2_link" pos="0 -0.00017505 -0.10593" quat="0.707105 -0.707108 0 0">
+                <inertial pos="-1E-06 0.046429 -0.008704" mass="0.678" fullinertia="0.001685 0.0004 0.001696 0 0 0.000255"/>
+                <joint name="joint_5" range="-2.09 2.09"/>
+                <geom class="visual" mesh="spherical_wrist_2_link"/>
+                <geom class="collision" mesh="spherical_wrist_2_link"/>
+                <body name="bracelet_link" pos="0 0.10593 -0.00017505" quat="0.707105 0.707108 0 0">
+                  <inertial pos="0.000281 0.011402 -0.029798" mass="0.5" fullinertia="0.000587 0.000369 0.000609 3e-06 3e-06 -0.000118"/>
+                  <joint name="joint_6"/>
+                  <geom class="visual" mesh="bracelet_with_vision_link"/>
+                  <geom class="collision" mesh="bracelet_with_vision_link"/>
+                  <camera name="wrist" pos="0 0.05639 -0.058475" quat="1 0 0 0" fovy="41.83792730009236"
+                    resolution="640 480"/>
+                  <site name="pinch_site" pos="0 0 -0.061525" quat="0 0 1 0"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <position class="large_actuator" name="joint_1" joint="joint_1"/>
+    <position class="large_actuator" name="joint_2" joint="joint_2" ctrlrange="-2.24 2.24"/>
+    <position class="large_actuator" name="joint_3" joint="joint_3" ctrlrange="-2.57 2.57"/>
+    <position class="small_actuator" name="joint_4" joint="joint_4"/>
+    <position class="small_actuator" name="joint_5" joint="joint_5" ctrlrange="-2.09 2.09"/>
+    <position class="small_actuator" name="joint_6" joint="joint_6"/>
+  </actuator>
+
+  <!-- Kinova's home posture for the 6-DOF arm, and a retract posture found for
+       it that holds the tool where the 7-DOF model's retract does, pointing down. -->
+  <keyframe>
+    <key name="home" qpos="0 0.26179939 -2.26892803 0 0.95993109 1.57079633"
+      ctrl="0 0.26179939 -2.26892803 0 0.95993109 1.57079633"/>
+    <key name="retract" qpos="0 -0.311 -2.487 0 -0.965 1.581"
+      ctrl="0 -0.311 -2.487 0 -0.965 1.581"/>
+  </keyframe>
+</mujoco>

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gen3"
+version = "0.1.0"
+description = "A Kinova Gen3 with a Robotiq 2F-85 behind one interface (Kortex API backend; ROS 2 planned)"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+# kortex_api is not on PyPI: install Kinova's wheel (see docker/kortex.Dockerfile).
+camera = ["opencv-python-headless"]
+sim = ["mujoco>=3.2", "opencv-python-headless"]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["gen3"]
+
+[tool.setuptools.package-data]
+gen3 = ["models/**/*"]
