@@ -7,11 +7,13 @@
 #   docker run --rm -it --network host -v ~/learn-BTs-from-video:/work -w /work gen3-kortex
 #
 # --network host: the arm is on the lab network (default address 192.168.1.10).
-# Python 3.10: the newest with protobuf 3.20's compiled extension (newer ones run it as pure Python). kortex_api 2.8.0 is tested here
-# (tests/test_kortex_real_messages.py).
+# Python 3.15, the newest: protobuf 3.20 has no compiled extension past 3.10, so it runs
+# as pure Python (it calls datetime.utcfromtimestamp, deprecated: a Python that removes it
+# breaks the import). kortex_api 2.8.0 is tested here (tests/test_kortex_real_messages.py).
 # The depth stream's pipeline is checked against a fake RTSP server:
 # tests/gst/run.sh.
-FROM python:3.10-slim
+FROM python:3.15-slim
+ENV PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python
 
 # GStreamer for the vision module's depth stream (gen3.camera.DepthStream runs
 # gst-launch-1.0: rtspsrc and rtpgstdepay are in the "good" plugins).

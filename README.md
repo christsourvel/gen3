@@ -17,7 +17,7 @@ with make_arm("kortex", ip="192.168.1.10", speed=0.05) as arm:   # stops and dis
 |---|---|---|
 | `kortex` | Kinova's Kortex Python API: one "reach pose" action per move, the arm's own controller | Tested against a stand-in and with the real `kortex_api` 2.8.0 messages; **not yet run on the arm** |
 | `sim` | A MuJoCo simulation of the same 7-DOF arm, 2F-140 and vision module (MuJoCo Menagerie's Gen3 7-DOF; the 2F-140 written from Robotiq's own description, its fingertips checked against Robotiq's manual: gen3/gripper.py), moving as the arm's controller does | Runs here (Apple Silicon); 21 tests: motions, refusals, cancelling, gripper, contact, camera geometry exact to a millimetre, a pick and place. Says nothing about the real arm |
-| `ros` | ros2_kortex + MoveIt 2 (collision-aware planning), same interface | Backend not written yet. Its environment builds and runs on x86-64 and arm64: `docker/ros2_kortex.Dockerfile` (ROS 2 Jazzy, Ubuntu 24.04). Upstream fetches Kinova's C++ library for x86-64 only; `docker/ros2_kortex/patch_arch.py` takes Kinova's arm64 build on arm64. Checked on Apple Silicon, 2026-11-13: the driver links with gcc 13, the library's messages and TCP transport run (`kortex_smoke_test`), the fake-hardware bringup starts the arm, gripper and twist controllers, and the real-hardware plugin loads and reports "not connected" with no arm. Not yet run against the arm |
+| `ros` | ros2_kortex + MoveIt 2 (collision-aware planning), same interface | Backend not written yet. Its environment builds and runs on x86-64 and arm64: `docker/ros2_kortex.Dockerfile` (ROS 2 Lyrical, Ubuntu 26.04, ros2_kortex's main branch: Kinova has no lyrical branch; `--build-arg ROS_DISTRO=jazzy --build-arg ROS2_KORTEX_REF=jazzy` for Jazzy). Upstream fetches Kinova's C++ library for x86-64 only; `docker/ros2_kortex/patch_arch.py` takes Kinova's arm64 build on arm64. Checked on Apple Silicon, 2026-11-28: the driver builds with gcc 15 and CMake 4.2, the library's messages and TCP transport run (`kortex_smoke_test`), and with fake hardware the arm, gripper and twist controllers start when each spawner is given the controllers file (`--param-file`): on Lyrical the controller manager no longer hands its own parameters file to the controllers, which Kinova's `kortex_bringup` still relies on, so its launch files come up without them. Not yet run against the arm |
 
 A session uses one backend: under ros2_kortex the arm is in low-level servoing
 and does not take the Kortex API's high-level actions.
@@ -73,7 +73,7 @@ Kortex session (`connect(read_only=True)`: no commands, servoing mode left alone
 so it runs next to whatever drives the arm.
 
 ```bash
-docker build -f docker/ros2_kortex.Dockerfile -t gen3-ros2-kortex .   # once, about 10 min
+docker build -f docker/ros2_kortex.Dockerfile -t gen3-ros2-kortex .   # once, about 10 min (ROS 2 Lyrical)
 docker compose -f docker/compose.yaml up viewer                         # the arm at 192.168.1.10
 GEN3_SOURCE=fake docker compose -f docker/compose.yaml up viewer        # no arm: a moving arm, test picture
 ```
@@ -130,11 +130,11 @@ go, press Enter: once the joints stop it saves the colour picture, the depth
 
 `gen3` itself needs only numpy. The Kortex Python API is pure Python, so this backend runs on any machine, Apple Silicon included (the image is built and tested on arm64). The Kortex API is Kinova's wheel, not on PyPI, and
 pins protobuf to 3.20 or older. Its compiled extension stops at Python 3.10, but newer Pythons run it
-as pure Python: the tests pass on 3.15. (It calls the deprecated `datetime.utcfromtimestamp`, so a Python
+as pure Python: the tests pass on 3.15 (`.venv`, the image) and kortex_api loads on ROS 2 Lyrical's 3.14 (the viewer). (It calls the deprecated `datetime.utcfromtimestamp`, so a Python
 that removes that will break it.) The pin clashes with a newer protobuf, so it gets its own environment:
 
 ```bash
-# a local venv
+# a local venv (Python 3.14 or newer; 3.15 here)
 python3 -m venv .venv && .venv/bin/pip install -e . pytest \
   https://artifactory.kinovaapps.com/artifactory/generic-public/kortex/API/2.8.0/kortex_api-2.8.0.post5-py3-none-any.whl
 

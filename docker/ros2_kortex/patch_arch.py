@@ -1,4 +1,4 @@
-"""Let ros2_kortex (jazzy branch) build on arm64 (aarch64) Linux.
+"""Let ros2_kortex (its jazzy and main branches) build on arm64 (aarch64) Linux.
 
 As released, two CMake files fetch Kinova's prebuilt C++ Kortex library for Linux
 x86-64 only and stop on any other processor:
@@ -44,7 +44,7 @@ def patch(path: Path) -> None:
               "# Patched (gen3/docker/ros2_kortex/patch_arch.py): Kinova's arm64 build on aarch64.\n"
               # before project() both CMAKE_SYSTEM_PROCESSOR and
               # CMAKE_HOST_SYSTEM_PROCESSOR are still empty; this query is not
-              # (checked in ros:jazzy, CMake 3.28). A native build: host = target.
+              # (checked in ros:jazzy, CMake 3.28, and ros:lyrical, CMake 4.2). A native build: host = target.
               "cmake_host_system_information(RESULT KORTEX_HOST_PLATFORM QUERY OS_PLATFORM)\n"
               'if(KORTEX_HOST_PLATFORM MATCHES "^(aarch64|arm64)$")\n'
               f"  set(KORTEX_API_URL {AARCH64_URL})\n"

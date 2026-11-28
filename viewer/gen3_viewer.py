@@ -27,7 +27,7 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import CompressedImage, JointState
 
-ARM_JOINTS = [f"joint_{i}" for i in range(1, 7)]
+ARM_JOINTS = [f"joint_{i}" for i in range(1, 8)]   # up to 7: msg.name takes as many as the arm has
 GRIPPER_JOINT = "finger_joint"
 GRIPPER_CLOSED_RAD = 0.7   # the joint's upper limit in robotiq_description's 2F-140 (the lab's)
 

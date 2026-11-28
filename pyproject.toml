@@ -1,19 +1,20 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "gen3"
 version = "0.1.0"
-description = "A Kinova Gen3 with a Robotiq 2F-85 behind one interface (Kortex API backend; ROS 2 planned)"
-requires-python = ">=3.9"
-dependencies = ["numpy"]
+description = "A Kinova Gen3 with a Robotiq 2F-140 behind one interface (Kortex API backend; ROS 2 planned)"
+# 3.14: ROS 2 Lyrical's, the oldest this runs on (.venv and the Kortex image: 3.15)
+requires-python = ">=3.14"
+dependencies = ["numpy>=2.3"]
 
 [project.optional-dependencies]
 # kortex_api is not on PyPI: install Kinova's wheel (see docker/kortex.Dockerfile).
-camera = ["opencv-python-headless"]
-sim = ["mujoco>=3.2", "opencv-python-headless"]
-test = ["pytest"]
+camera = ["opencv-python-headless>=4.10"]
+sim = ["mujoco>=4.0", "opencv-python-headless>=4.10"]
+test = ["pytest>=9"]
 
 [tool.setuptools]
 packages = ["gen3"]
