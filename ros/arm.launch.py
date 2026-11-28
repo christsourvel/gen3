@@ -7,10 +7,12 @@ Starts ros2_kortex's hardware interface (or fake hardware) under ros2_control, t
 controllers RosArm uses, robot_state_publisher and MoveIt's move_group (inverse
 kinematics and Cartesian paths). The 7-DOF Gen3 with the lab's Robotiq 2F-140 by default.
 
-Not Kinova's kortex_bringup, for three reasons:
+Not Kinova's kortex_bringup, for four reasons:
+- Kinova's controllers file names the 2F-85's gripper joint whatever gripper:= says; with
+  the 2F-140 its gripper controller cannot start. Here it is the gripper's own.
 - On ROS 2 Lyrical the controller manager no longer passes its parameters file to the
-  controllers, so each spawner is given it (--param-file); kortex_bringup's are not,
-  and its controllers fail to configure.
+  controllers, so each spawner is given it (--param-file; harmless on Jazzy);
+  kortex_bringup's are not, and on Lyrical its controllers fail to configure.
 - Kinova's MoveIt configuration is for the 2F-85 only; for the 2F-140 its semantic
   description (SRDF) is stripped of the 2F-85's gripper group, so the arm group alone is
   used (the robot description, from kortex_description, has the 2F-140).

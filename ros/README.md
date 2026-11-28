@@ -5,7 +5,8 @@
 Kortex API backend. It lives on the `ros` branch, unmerged.
 
 **State, 2026-11-28:** written, and every call that ros2_kortex's fake hardware can
-answer passes against it (`tests/ros/run.sh`: 16 tests, on ROS 2 Lyrical). **It has never
+answer passes against it (`tests/ros/run.sh`: 16 tests) on ROS 2 Jazzy with ros2_kortex's
+jazzy branch, what Kinova supports, and on Lyrical with its main branch. **It has never
 driven the real arm.** Main stays on the Kortex API backend until the list below is
 worked through.
 
@@ -36,7 +37,7 @@ docker run --rm -v "$PWD":/opt/gen3 gen3-ros bash /opt/gen3/tests/ros/run.sh
 | Call | Kortex API backend | ros backend |
 |---|---|---|
 | `reach`, `move_to`, `follow` | one Kortex action or waypoint list; the arm plans the straight line | MoveIt's Cartesian path (`compute_cartesian_path`), refused before moving if not all of it can be followed; run by `joint_trajectory_controller` |
-| `speed`, `turn_speed_deg` | the arm's own limits | measured: the flange's pose at each trajectory point (`compute_fk`), the whole trajectory slowed until its fastest stretch is within both (MoveIt on Lyrical ignores `max_cartesian_speed`) |
+| `speed`, `turn_speed_deg` | the arm's own limits | measured: the flange's pose at each trajectory point (`compute_fk`), the whole trajectory slowed until its fastest stretch is within both (`compute_cartesian_path` ignores `max_cartesian_speed`: the same timing at any value, MoveIt 2.12 on Jazzy and 2.15 on Lyrical) |
 | `follow(blend=)` | the arm's blending radius | corners replaced by a curve within `blend` m before the path is solved |
 | `move_joints`, `rest` | reach-joint-angles action | a quintic joint move at most `joint_speed_deg`, continuous joints the short way round |
 | `home` | the arm's stored Home action | Kinova's factory Home angles (`home_deg`): the stored action is not readable through ROS |
@@ -50,20 +51,22 @@ docker run --rm -v "$PWD":/opt/gen3 gen3-ros bash /opt/gen3/tests/ros/run.sh
 | `camera_extrinsics` | the arm's stored values | not available |
 | colour, depth streams, `camera_pose` | RTSP, flange pose + mount | the same (RTSP; flange pose from tf) |
 
-What makes it work on Lyrical, and why (each is commented where it is done):
+What is changed from Kinova's setup, and why (each is commented where it is done):
 
 - `docker/ros2_kortex/patch_driver.py`: the driver exports the arm's wrench estimate
   (`tcp_fts/force.*`, `tcp_fts/torque.*`), and stops counting single-level servoing
   (`ARMSTATE_SERVOING_READY`, the twist controller's mode) as a fault. Upstream, `write()`
   sends nothing while that count is non-zero, which as read leaves twists unsent.
-- `ros/arm.launch.py` instead of Kinova's `kortex_bringup`: on Lyrical the controller
-  manager no longer hands its parameters file to the controllers, so each spawner gets
-  it (`--param-file`); Kinova's MoveIt config is for the 2F-85, so its SRDF loses the
-  2F-85's gripper group when the 2F-140 is on; `enforce_command_limits` is off, because
-  Lyrical's command limiter takes a continuous joint's -pi and +pi as a whole turn apart
-  and swept `joint_3` the long way round at full speed in testing (Home has it at 180 deg).
+- `ros/arm.launch.py` instead of Kinova's `kortex_bringup`: Kinova's controllers file names
+  the 2F-85's gripper joint, so with the 2F-140 its gripper controller cannot start (this
+  launch sets `finger_joint`); Kinova's MoveIt config is for the 2F-85, so its SRDF loses the
+  2F-85's gripper group when the 2F-140 is on. Two more for Lyrical, harmless on Jazzy:
+  each spawner is given the controllers file (`--param-file`; Lyrical's controller manager
+  no longer passes its own on), and `enforce_command_limits` is off (Lyrical's command
+  limiter takes a continuous joint's -pi and +pi as a whole turn apart and swept `joint_3`
+  the long way round at full speed in testing; Home has it at 180 deg; Jazzy has no limiter).
 - `tests/ros/run.sh` loads no pytest plugins: ROS's `launch_testing` plugin collects
-  nothing from ordinary test modules.
+  nothing from ordinary test modules (seen on Lyrical).
 
 ## Before trusting it on the arm
 
@@ -75,8 +78,9 @@ Safety first:
 - [ ] **A twist outlives its caller.** If the process dies mid-twist, `twist_controller`
       keeps sending the last twist (it has no timeout). Add a watchdog (a timeout in the
       controller, or a node that zeroes it) before using `send_twist` on the arm.
-- [ ] **Crossing ±pi with command limits off**: check on the arm that a continuous
-      joint crossing ±pi moves the short way (the driver sends 0..360 deg).
+- [ ] **Crossing ±pi**: check on the arm that a continuous joint crossing ±pi moves the
+      short way (the driver sends 0..360 deg). Must be rechecked on any move to Lyrical,
+      whose command limiter got it wrong.
 - [ ] **The network**: low-level servoing is 1 kHz over UDP. A Linux machine on a cable
       to the arm, not Docker Desktop on a Mac or Wi-Fi; watch for missed cycles and
       the arm faulting on a late command.
@@ -106,7 +110,8 @@ Missing pieces:
       collision-aware planning, the reason to migrate at all.
 - [ ] The viewer under this backend: it opens its own read-only Kortex session; under
       ROS it could read `/joint_states` and tf instead.
-- [ ] Kinova's `kortex_bringup` fails to configure its controllers on Lyrical (no
-      `--param-file`): worth reporting upstream.
+- [ ] Worth reporting upstream: Kinova's controllers file names the 2F-85's gripper joint
+      whatever `gripper:=` says; on Lyrical `kortex_bringup` cannot configure its controllers
+      (no `--param-file`), and the driver counts single-level servoing as a fault.
 - [ ] Cosmetic: after a trajectory, rclpy sometimes prints "exception was never
       retrieved: cannot use Destroyable" at `close()` (a teardown race in its action client).

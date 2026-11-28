@@ -360,8 +360,9 @@ class RosArm(Arm):
         request.avoid_collisions = False         # as the Kortex backend: no obstacle model
         request.max_velocity_scaling_factor = 1.0
         request.max_acceleration_scaling_factor = float(self.acceleration_scaling)
-        # max_cartesian_speed is asked for too, but MoveIt on Lyrical ignores it (the same
-        # timing at any value): _cap_speeds measures the path and slows it down itself.
+        # max_cartesian_speed is asked for too, but compute_cartesian_path ignores it (the
+        # same timing at any value; MoveIt 2.12 on Jazzy and 2.15 on Lyrical): _cap_speeds
+        # measures the path and slows it down itself.
         request.cartesian_speed_limited_link = self.flange_frame
         request.max_cartesian_speed = float(self.speed)
         response = self._call(self._cartesian, request, 10.0)

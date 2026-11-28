@@ -18,7 +18,7 @@ MIGRATION TODO: both are unchecked on the arm.
     python3 patch_driver.py <path to ros2_kortex>
 
 Fails loudly if the source no longer looks as expected (upstream changed). Written
-against ros2_kortex main b2aa46b (2026-09-18).
+against ros2_kortex jazzy 462dab9 (2026-09-08) and main b2aa46b (2026-09-18).
 """
 
 import sys

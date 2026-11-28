@@ -1,5 +1,5 @@
 # The environment of gen3's ros backend (gen3.ros.RosArm). MIGRATION TODO: ros/README.md.
-# Builds on gen3-ros2-kortex (ROS 2 Lyrical, ros2_kortex, MoveIt 2) and adds the patched
+# Builds on gen3-ros2-kortex (ROS 2 Jazzy, ros2_kortex, MoveIt 2) and adds the patched
 # driver (docker/ros2_kortex/patch_driver.py: the arm's force estimate, twists in
 # single-level servoing), GStreamer and OpenCV for the camera streams, and gen3.
 #
