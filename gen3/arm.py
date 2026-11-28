@@ -27,8 +27,8 @@ class Cancelled(Exception):
 
 
 class Arm:
-    """Interface. Backends: gen3.kortex.KortexArm (Kortex Python API), gen3.sim.SimArm
-    (MuJoCo)."""
+    """Interface. Backends: gen3.kortex.KortexArm (Kortex Python API);
+    a ROS 2 backend (ros2_kortex + MoveIt 2) is planned behind the same calls."""
 
     #: Why the last motion, gripper command or reachability check came back False
     #: or None (refused, aborted with the arm's reason, timed out, out of reach).

@@ -17,8 +17,10 @@ with make_arm("kortex", ip="192.168.1.10", speed=0.05) as arm:   # stops and dis
 |---|---|---|
 | `kortex` | Kinova's Kortex Python API: one "reach pose" action per move, the arm's own controller | Tested against a stand-in and with the real `kortex_api` 2.8.0 messages; **not yet run on the arm** |
 | `sim` | A MuJoCo simulation of the same 7-DOF arm, 2F-140 and vision module (MuJoCo Menagerie's Gen3 7-DOF; the 2F-140 written from Robotiq's own description, its fingertips checked against Robotiq's manual: gen3/gripper.py), moving as the arm's controller does | Runs here (Apple Silicon); 21 tests: motions, refusals, cancelling, gripper, contact, camera geometry exact to a millimetre, a pick and place. Says nothing about the real arm |
+| `ros` | ros2_kortex + MoveIt 2 (collision-aware planning), same interface | Backend not written yet (a draft, MIGRATION TODO, is on the `ros` branch). Its environment builds and runs on x86-64 and arm64: `docker/ros2_kortex.Dockerfile` (ROS 2 Jazzy, Ubuntu 24.04, ros2_kortex's jazzy branch: what Kinova supports; Lyrical builds with `--build-arg ROS_DISTRO=lyrical --build-arg ROS2_KORTEX_REF=main`, but Kinova's `kortex_bringup` cannot configure its controllers there). The driver is not on apt for Jazzy, on any processor, so it is built from source. Upstream fetches Kinova's C++ library for x86-64 only; `docker/ros2_kortex/patch_arch.py` takes Kinova's arm64 build on arm64. Checked on Apple Silicon, 2026-11-28: the driver links with gcc 13, the library's messages and TCP transport run (`kortex_smoke_test`), and the fake-hardware bringup starts the arm and twist controllers; its gripper controller does not with the 2F-140, since Kinova's controllers file names the 2F-85's joint (`robotiq_85_left_knuckle_joint`; the 2F-140's is `finger_joint`). Not yet run against the arm |
 
-The ROS 2 side (a `ros` backend on ros2_kortex + MoveIt 2, its Docker environment, and the Foxglove viewer) is on the `ros` branch, a MIGRATION TODO; main has no ROS.
+A session uses one backend: under ros2_kortex the arm is in low-level servoing
+and does not take the Kortex API's high-level actions.
 
 ## The interface (`gen3.arm.Arm`)
 
@@ -62,6 +64,31 @@ Each takes `cancel`, a `threading.Event`: set it from another thread and the arm
 stops and the call raises `Cancelled`. That is how a behavior tree preempts a
 running action.
 
+## Watching the arm (Foxglove)
+
+`viewer/` publishes what the arm is doing: joint states from its feedback, the
+7-DOF + 2F-140 model from `kortex_description`, and the vision module's colour
+stream. `foxglove_bridge` serves it on port 8765. It opens a second, **read-only**
+Kortex session (`connect(read_only=True)`: no commands, servoing mode left alone),
+so it runs next to whatever drives the arm.
+
+```bash
+docker build -f docker/ros2_kortex.Dockerfile -t gen3-ros2-kortex .   # once, about 10 min (ROS 2 Jazzy)
+docker compose -f docker/compose.yaml up viewer                         # the arm at 192.168.1.10
+GEN3_SOURCE=fake docker compose -f docker/compose.yaml up viewer        # no arm: a moving arm, test picture
+```
+
+In the Foxglove app: Open connection -> Foxglove WebSocket -> `ws://localhost:8765`,
+then Layouts -> Import `viewer/foxglove_layout.json` (3D view, camera, joint plot). The
+bridge speaks `foxglove.sdk.v1`, which current Foxglove versions use. With no arm
+reachable the viewer waits and retries every 3 s, and shows the model with no pose
+rather than a made-up one.
+
+Checked on Apple Silicon, 2026-11-13, with a client speaking Foxglove's protocol:
+joint states at 30 Hz, `/tf`, the model, camera frames at 10 Hz, and the meshes
+served (`fetchAsset`). Not yet checked: the Foxglove app itself with the layout file,
+and the real arm and camera (RTSP is read over TCP, which Docker's NAT passes).
+
 ## The wrist camera
 
 `gen3.camera` reads both streams (no Kortex session needed) and turns pixels into
@@ -103,7 +130,7 @@ go, press Enter: once the joints stop it saves the colour picture, the depth
 
 `gen3` itself needs only numpy. The Kortex Python API is pure Python, so this backend runs on any machine, Apple Silicon included (the image is built and tested on arm64). The Kortex API is Kinova's wheel, not on PyPI, and
 pins protobuf to 3.20 or older. Its compiled extension stops at Python 3.10, but newer Pythons run it
-as pure Python: the tests pass on 3.15 (`.venv`, the image), and it loads on 3.12. (It calls the deprecated `datetime.utcfromtimestamp`, so a Python
+as pure Python: the tests pass on 3.15 (`.venv`, the image) and kortex_api loads on ROS 2 Jazzy's 3.12 (the viewer). (It calls the deprecated `datetime.utcfromtimestamp`, so a Python
 that removes that will break it.) The pin clashes with a newer protobuf, so it gets its own environment:
 
 ```bash

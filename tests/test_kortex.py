@@ -132,6 +132,8 @@ def test_the_context_manager_stops_and_disconnects():
 def test_unknown_backend():
     with pytest.raises(ValueError):
         make_arm("nope")
+    with pytest.raises(NotImplementedError):
+        make_arm("ros")
 
 
 def test_an_unreachable_arm_is_a_clear_connection_error():
