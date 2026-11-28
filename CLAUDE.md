@@ -42,7 +42,12 @@ of anything task- or project-specific.
   arm it retries every 3 s. kortex_api (protobuf 3.20) lives in /opt/gen3-venv
   (system site packages for rclpy), apart from ROS's Python. The bridge (3.x) speaks
   `foxglove.sdk.v1`, not the older `foxglove.websocket.v1`.
-- A `ros` backend (ros2_kortex + MoveIt 2) is planned behind the same interface (its simulator would be ros2_kortex's Gazebo; `sim` is for the Kortex path); one
+- `gen3/ros.py` + `ros/arm.launch.py` + `docker/ros.Dockerfile`: `make_arm("ros")`, ros2_kortex +
+  MoveIt 2, **MIGRATION TODO** (branch `ros`, unmerged; `ros/README.md` lists what to check on
+  the arm). Passes against fake hardware (`tests/ros/run.sh`), never run on the arm. MoveIt
+  solves paths and IK only (no collisions, as the Kortex backend); RosArm sends trajectories to
+  joint_trajectory_controller itself and caps speed by measuring the path (compute_fk).
+  `docker/ros2_kortex/patch_driver.py`: wrench export, single-level servoing not a fault. One
   backend per session. Its environment is `docker/ros2_kortex.Dockerfile`: ROS 2 Jazzy with
   ros2_kortex's jazzy branch, what Kinova supports (chosen over Lyrical, the newest, for that;
   Lyrical builds by build args, but Kinova's kortex_bringup cannot configure its controllers

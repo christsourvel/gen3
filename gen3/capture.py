@@ -112,6 +112,8 @@ def main(argv: Optional[list] = None) -> int:
     p.add_argument("--udp", action="store_true", help="RTSP over UDP (default TCP)")
     p.add_argument("--sim", action="store_true",
                    help="the simulated arm (gen3.sim) over a table with a few boxes, no arm needed")
+    p.add_argument("--ros", action="store_true",
+                   help="the arm through ROS 2 (gen3.ros; ros/arm.launch.py running): MIGRATION TODO")
     args = p.parse_args(argv)
 
     from gen3 import make_arm
@@ -125,6 +127,8 @@ def main(argv: Optional[list] = None) -> int:
                         yaw=0.4 * k, rgba=rgba)
         arm.connect()
         arm.move_to([0.45, 0.0, 0.35], 0.0)          # looking down at them
+    elif args.ros:
+        arm = make_arm("ros", ip=args.ip).connect(read_only=True)
     else:
         arm = make_arm("kortex", ip=args.ip).connect(read_only=True)
     color = depth = None

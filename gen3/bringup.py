@@ -308,6 +308,8 @@ def main(argv: Optional[list] = None) -> int:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ip", default="192.168.1.10")
     p.add_argument("--sim", action="store_true", help="the simulated arm, no arm needed")
+    p.add_argument("--ros", action="store_true",
+                   help="the arm through ROS 2 (gen3.ros; ros/arm.launch.py running): MIGRATION TODO")
     p.add_argument("--spot", action="append", default=[], metavar="X,Y",
                    help="a bare, marked place on the table, base frame (m); several")
     p.add_argument("--start-z", type=float, default=0.10,
@@ -328,6 +330,8 @@ def main(argv: Optional[list] = None) -> int:
     from gen3 import make_arm
     if args.sim:
         arm = make_arm("sim", time_scale=None)
+    elif args.ros:
+        arm = make_arm("ros", ip=args.ip, speed=0.05)
     else:
         arm = make_arm("kortex", ip=args.ip, speed=0.05,
                        username=os.environ.get("GEN3_USERNAME", "admin"),
@@ -337,7 +341,8 @@ def main(argv: Optional[list] = None) -> int:
         with arm:
             record = bringup(arm, spots, args.start_z, args.depth, args.speed, args.max_press,
                              args.repeats, args.rest_samples, paper=args.paper, ask=ask)
-            record["backend"] = "sim" if args.sim else f"kortex {args.ip}"
+            record["backend"] = ("sim" if args.sim else f"ros {args.ip}" if args.ros
+                                 else f"kortex {args.ip}")
             print(f"5. saved to {save(record, args.out)}")
     except (RuntimeError, KeyboardInterrupt) as e:
         print(f"stopped, nothing saved: {e}", file=sys.stderr)

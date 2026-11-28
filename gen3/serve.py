@@ -161,6 +161,8 @@ def main(argv: Optional[list] = None) -> int:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--ip', default='192.168.1.10')
     p.add_argument('--sim', action='store_true', help='the simulated arm (gen3.sim)')
+    p.add_argument('--ros', action='store_true',
+                   help='the arm through ROS 2 (gen3.ros; ros/arm.launch.py running): MIGRATION TODO')
     p.add_argument('--scene', help='simulation: boxes to put on the table (YAML)')
     p.add_argument('--view', action='store_true',
                    help="simulation: MuJoCo's window on it (on macOS run with mjpython)")
@@ -193,6 +195,10 @@ def main(argv: Optional[list] = None) -> int:
             add_scene(arm, args.scene)
         if args.view:
             arm.view()
+    elif args.ros:
+        extra = {} if args.tcp_offset is None else {'tcp_offset': args.tcp_offset}
+        arm = make_arm('ros', ip=args.ip, base=base, speed=args.speed,
+                       joint_speed_deg=args.joint_speed, turn_speed_deg=args.turn_speed, **extra)
     else:
         extra = {} if args.tcp_offset is None else {'tcp_offset': args.tcp_offset}
         arm = make_arm('kortex', ip=args.ip, base=base, speed=args.speed,
@@ -203,7 +209,7 @@ def main(argv: Optional[list] = None) -> int:
     server = ArmServer(arm, args.host, args.port)
     print('serving the %s arm on %s:%d (%.2f m/s, %.0f deg/s turns, %.0f deg/s joints, '
           'grip point %.4f m past the flange)' % (
-              'simulated' if args.sim else 'Kortex', args.host, args.port, args.speed,
+              'simulated' if args.sim else 'ROS' if args.ros else 'Kortex', args.host, args.port, args.speed,
               args.turn_speed, args.joint_speed, getattr(arm, 'tcp_offset', float('nan'))),
           flush=True)
     try:
