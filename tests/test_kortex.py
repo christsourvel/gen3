@@ -1,4 +1,5 @@
 """KortexArm against the stand-in (gen3.testing): no arm, no kortex_api."""
+import math
 import threading
 import time
 
@@ -236,7 +237,9 @@ def test_a_twist_is_capped_at_the_arms_speeds(rig):
     command = fake.twists[-1]
     t = command.twist
     assert (t.linear_x, t.linear_y) == pytest.approx((0.03, 0.04))        # 0.05 m/s, same way
-    assert t.angular_z == pytest.approx(30.0) and command.reference_frame == 2
+    # The turn: gen3's 30 deg/s, capped on connecting at the arm's own limit (the
+    # stand-in's: the lab's Web App, 20 deg/s).
+    assert t.angular_z == pytest.approx(20.0) and command.reference_frame == 2
     fake.refuse_next = True
     assert arm.send_twist([0.0, 0.0, -0.01]) is False and "refused" in arm.last_error
     with pytest.raises(ValueError):
@@ -299,14 +302,47 @@ def test_camera_intrinsics_from_the_vision_module(rig):
         arm.camera_intrinsics()
 
 
-def test_a_joint_move_carries_the_joint_speed_limit(rig):
+def test_a_joint_move_carries_the_time_its_largest_turn_takes(rig):
+    """A joint move is sent with a time (JOINT_CONSTRAINT_DURATION): the largest
+    turn at joint_speed_deg. The arm refuses a speed over its own limit (the
+    lab's arm, 2026-11-30: 30 deg/s against 25): within it, no stretching."""
     arm, fake = rig
     arm.joint_speed_deg = 12.0
-    assert arm.move_joints([0.0, 344.0, 180.0, 214.0, 0.0, 310.0, 90.0]) is True
+    target = list(fake.joints)
+    target[1] = (target[1] + 24.0) % 360.0                     # 24 deg on one joint
+    assert arm.move_joints(target) is True
     constraint = fake.actions[-1].reach_joint_angles.constraint
-    assert constraint.type == 2 and constraint.value == pytest.approx(12.0)   # JOINT_CONSTRAINT_SPEED
-    arm.rest()
-    assert fake.actions[-1].reach_joint_angles.constraint.value == pytest.approx(12.0)
+    assert constraint.type == 1 and constraint.value == pytest.approx(24.0 / 12.0)
+
+
+def test_a_joint_move_too_fast_for_the_arm_is_slowed_to_its_limit(rig):
+    arm, fake = rig
+    arm.joint_speed_deg = 50.0                                 # over the stand-in's 25
+    target = list(fake.joints)
+    target[1] = (target[1] + 50.0) % 360.0
+    assert arm.move_joints(target) is True
+    value = fake.actions[-1].reach_joint_angles.constraint.value
+    assert 50.0 / value <= fake.joint_speed_limit + 1e-9 and value < 2 * 50.0 / 25.0
+
+
+def test_a_joint_move_to_where_the_arm_is_is_not_sent(rig):
+    arm, fake = rig
+    assert arm.move_joints(list(fake.joints)) is True and fake.actions == []
+
+
+def test_a_joint_past_its_limit_is_turned_back_to_it_first(rig):
+    """Out of Kinova's retract posture (2026-12-01): joint 4 at -152.5 deg, past its
+    limit of 147.82; the arm refuses every move it checks. Joint 4 alone is turned
+    back to its limit by a reach move, then the move is made."""
+    arm, fake = rig
+    fake.joints = [0.07, 339.93, 179.65, 207.54, 0.18, 310.64, 89.91]
+    start = [14.94, 325.68, 176.26, 276.67, 352.85, 258.29, 98.67]
+    assert arm.move_joints(start) is True
+    first = fake.actions[0].reach_joint_angles.joint_angles.joint_angles
+    back = [first[i].value for i in range(7)]
+    assert back[3] == pytest.approx(360.0 - 147.82)
+    assert back[:3] + back[4:] == pytest.approx([0.07, 339.93, 179.65, 0.18, 310.64, 89.91])
+    assert [round(v, 2) for v in fake.joints] == start
 
 
 def test_an_arm_is_never_sent_a_posture_for_another_number_of_joints(rig):
@@ -324,3 +360,40 @@ def test_joint_targets_are_sent_as_the_arm_reports_them(rig):
     assert arm.move_joints([363.0, -52.3, 0.0, 0.0, 300.0, 0.0, 0.0]) is True
     sent = [j.value for j in fake.actions[-1].reach_joint_angles.joint_angles.joint_angles]
     assert sent[0] == pytest.approx(3.0) and sent[1] == pytest.approx(307.7)
+
+
+def test_a_tool_set_on_the_arm_is_allowed_for_reading_and_moving(rig):
+    """The lab's arm had a tool of z = 0.2 m set in the Web App: it reports and
+    takes that point's pose, not the flange's. gen3 reads the tool once on
+    connecting and converts both ways."""
+    from gen3.testing import standin
+    from gen3.poses import TCP_OFFSET
+    with standin() as fake:
+        fake.tool = [0.0, 0.0, 0.2, 0.0, 0.0, 0.0]
+        fake.pose = [0.3, 0.0, 0.3, 180.0, 0.0, 90.0]     # the tool's point, fingers down
+        from gen3.kortex import KortexArm
+        arm = KortexArm('192.168.1.10', 'admin', 'admin').connect()
+        assert arm.tool_transform == [0.0, 0.0, 0.2, 0.0, 0.0, 0.0]
+        grip = arm.tool_pose()
+        # The flange is 0.2 m above the tool's point (pointing down), the grip point
+        # TCP_OFFSET below the flange.
+        assert grip[2] == pytest.approx(0.3 + 0.2 - TCP_OFFSET, abs=1e-6)
+        lower = list(grip)
+        lower[2] -= 0.05
+        assert arm.reach(lower) is True
+        sent = fake.actions[-1].reach_pose.target_pose
+        assert (sent.x, sent.y, sent.z) == pytest.approx((0.3, 0.0, 0.25), abs=1e-6)
+
+
+def test_a_turn_of_more_than_a_quarter_is_made_in_two_halves(rig):
+    """Near a half turn the arm's planner stalls (2026-11-30: 171 of 179 deg, and no
+    end): a turn of more than a quarter goes halfway first."""
+    arm, fake = rig
+    start = list(fake.pose)
+    assert arm.move_to([0.3, 0.0, 0.2], yaw=math.pi) is True    # a half turn of the hand
+    assert len(fake.actions) == 2
+    first = fake.actions[0].reach_pose.target_pose
+    assert first.z == pytest.approx((start[2] + fake.pose[2]) / 2, abs=0.01)
+    fake.actions.clear()
+    assert arm.move_to([0.3, 0.0, 0.15], yaw=math.pi + 0.3) is True   # 17 deg: one move
+    assert len(fake.actions) == 1

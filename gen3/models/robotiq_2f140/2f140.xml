@@ -7,13 +7,12 @@
        (Robotiq's manual: 209.8 and 233.3; the same 23.5 mm drop, see gen3/gripper.py);
        its box pads open to 128.5 mm, the real fingertips to 140.
 
-       Names follow MuJoCo Menagerie's 2F-85 (base_mount, pinch, right_driver_joint,
-       left_pad and right_pad, fingers_actuator taking 0..255), so code written for the
-       one runs the other. The base is turned as Menagerie's 2F-85 base is: the fingers
-       close along the pinch site's y, and along the mount's x. The pinch site is
-       Robotiq's tool centre point: between the fingertips, closed all the way.
-       Robotiq's coupling (10.8 mm, as in Menagerie's 2F-85; the manual's table 6.2.3:
-       244.0 - 233.3 = 10.7) sits between the mount and the base.
+       The names the simulation's code uses: base_mount, pinch, right_driver_joint,
+       left_pad and right_pad, fingers_actuator taking 0..255. The fingers close along
+       the pinch site's y, and along the mount's x. The pinch site is Robotiq's tool
+       centre point: between the fingertips, closed all the way. Robotiq's coupling
+       (10.8 mm; the manual's table 6.2.3: 244.0 - 233.3 = 10.7) sits between the
+       mount and the base.
 
        Only the pads and the base collide with the world: the linkage's meshes are
        for the eye, and do not catch on what the pads hold. -->
@@ -124,8 +123,8 @@
     <joint joint1="left_spring_link_joint" joint2="right_driver_joint" polycoef="0 -1 0 0 0" solimp="0.95 0.99 0.001" solref="0.005 1"/>
   </equality>
 
-  <!-- A position actuator on the driving joint, taking 0 (open) .. 255 (closed) as
-       Menagerie's 2F-85 does: 255 is 0.7 rad. Its torque is capped, so the pads
+  <!-- A position actuator on the driving joint, taking 0 (open) .. 255 (closed), as
+       the real gripper's position command does: 255 is 0.7 rad. Its torque is capped, so the pads
        squeeze what they close on with a bounded force. -->
   <actuator>
     <general name="fingers_actuator" joint="right_driver_joint" ctrlrange="0 255"

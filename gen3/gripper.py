@@ -19,12 +19,8 @@ manual's 23.5. Its pads, plain boxes, open to 128.5 mm, not the real fingertips'
 """
 
 import math
-from typing import Dict
 
 import numpy as np
-
-# The lab's gripper (2026-11-24: 14 cm between the pads, open).
-DEFAULT = "2f140"
 
 
 def _rpy(r, p, y):
@@ -77,46 +73,36 @@ def _table_2f140(steps: int = 141):
     return opening[::-1], rows[::-1, 1], closed[::-1]           # rising opening
 
 
-GRIPPERS: Dict[str, dict] = {
-    # stroke: the real gripper's (m); tcp: flange to the closed fingertips with
-    # Robotiq's coupling (m), the manual's table 6.2.3.
-    "2f140": {"stroke": 0.140, "tcp": 0.244},
-    "2f85": {"stroke": 0.085, "tcp": 0.174},
-}
+# The real gripper's stroke (m), and the flange to the closed fingertips with
+# Robotiq's coupling (m): the manual's table 6.2.3.
+STROKE, TCP = 0.140, 0.244
 _OPENING, _TIP, _CLOSED = _table_2f140()
 
 
-def rise(width: float, model: str = DEFAULT) -> float:
+def rise(width: float) -> float:
     """How much higher (m) the fingertips are, open to ``width`` (m), than closed:
-    0 closed, 23.7 mm fully open (2F-140). For the 2F-85, whose linkage is not
-    modelled here, 0."""
-    if model != "2f140":
-        return 0.0
-    fraction = min(max(width / GRIPPERS[model]["stroke"], 0.0), 1.0)
+    0 closed, 23.7 mm fully open."""
+    fraction = min(max(width / STROKE, 0.0), 1.0)
     closed = float(_TIP[0])                     # the fingertips farthest out: closed
     return closed - float(np.interp(fraction, _OPENING, _TIP))
 
 
-def closing_for(width: float, model: str = DEFAULT) -> float:
+def closing_for(width: float) -> float:
     """The gripper command (0 open .. 1 closed) that opens the fingers to
     ``width`` (m): open no wider than a part needs, where neighbours stand close
-    (the 2F-140 opens to 14 cm). For the 2F-85, the stroke laid out evenly."""
-    fraction = min(max(width / GRIPPERS[model]["stroke"], 0.0), 1.0)
-    if model != "2f140":
-        return 1.0 - fraction
+    (it opens to 14 cm)."""
+    fraction = min(max(width / STROKE, 0.0), 1.0)
     return float(np.interp(fraction, _OPENING, _CLOSED))
 
 
-def width_at(position: float, model: str = DEFAULT) -> float:
+def width_at(position: float) -> float:
     """The opening (m) the fingers stand at, from the gripper's position (0 open ..
-    1 closed): the inverse of closing_for. On the real arm the position scale's
-    ends are to be measured (fully closed on nothing read 0.79 once)."""
-    if model != "2f140":
-        return (1.0 - min(max(position, 0.0), 1.0)) * GRIPPERS[model]["stroke"]
+    1 closed): the inverse of closing_for. On the lab's arm (2026-11-30) fully
+    open reads 0.009 and fully closed on nothing 0.991."""
     order = np.argsort(_CLOSED)
     return float(np.interp(position, np.asarray(_CLOSED)[order],
-                           np.asarray(_OPENING)[order])) * GRIPPERS[model]["stroke"]
+                           np.asarray(_OPENING)[order])) * STROKE
 
 
-def stroke(model: str = DEFAULT) -> float:
-    return GRIPPERS[model]["stroke"]
+def stroke() -> float:
+    return STROKE

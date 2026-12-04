@@ -273,7 +273,7 @@ Still to be checked on the real arm, once:
    older firmware, update it or install the matching API (firmware 2.5.2: API 2.6.0).
 1. The angle convention: `move_to(point, yaw)` puts the fingers down and closing across `yaw`.
    **Suspect:** `poses.py` assumes the fingers close along the flange's y (`YAW_OFFSET_DEG
-   = -90`), but kortex_description mounts the 2F-85 on `end_effector_link` unrotated
+   = -90`), but kortex_description mounts the gripper on `end_effector_link` unrotated
    with its fingers on the link's x, and so does the simulation: there `move_to(p, 0)`
    closes the fingers along the base's y, a quarter turn from what is meant. If the
    arm agrees, `YAW_OFFSET_DEG` becomes 0. (The simulated Home reports the tool angles

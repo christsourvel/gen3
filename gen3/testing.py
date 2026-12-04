@@ -53,7 +53,15 @@ SINGLE_LEVEL_SERVOING = SERVOING_MODES["SINGLE_LEVEL_SERVOING"]
 SUB_ERRORS = {"SUB_ERROR_NONE": 0, "METHOD_FAILED": 1, "INVALID_PARAM": 3,
               "CONTROL_JOINT_POSITION_LIMIT": 65}
 TRAJECTORY_ERRORS = {"TRAJECTORY_ERROR_TYPE_UNSPECIFIED": 0,
-                     "TRAJECTORY_ERROR_TYPE_OUTSIDE_WORKSPACE": 1}
+                     "TRAJECTORY_ERROR_TYPE_OUTSIDE_WORKSPACE": 1,
+                     "TRAJECTORY_ERROR_TYPE_ZERO_DISTANCE": 4,
+                     "TRAJECTORY_ERROR_TYPE_JOINT_NO_MOTION": 4,
+                     "TRAJECTORY_ERROR_TYPE_INVALID_JOINT_SPEED": 5,
+                     "TRAJECTORY_ERROR_TYPE_INVALID_JOINT_POSITION": 11,
+                     "TRAJECTORY_ERROR_TYPE_INVALID_JOINT_ACCELERATION": 7,
+                     "TRAJECTORY_ERROR_TYPE_INVALID_CARTESIAN_ANGULAR_VELOCITY": 23}
+CONTROL_MODES = {"ANGULAR_TRAJECTORY": 4, "CARTESIAN_TRAJECTORY": 5,
+                 "CARTESIAN_WAYPOINT_TRAJECTORY": 12}
 FRAMES = {"CARTESIAN_REFERENCE_FRAME_TOOL": 2, "CARTESIAN_REFERENCE_FRAME_BASE": 3}
 SHAPES = {"UNSPECIFIED_SHAPE": 0, "CYLINDER": 1, "SPHERE": 2, "RECTANGULAR_PRISM": 3}
 RESOLUTIONS = {"RESOLUTION_UNSPECIFIED": 0, "RESOLUTION_320x240": 1, "RESOLUTION_424x240": 2,
@@ -111,6 +119,12 @@ class Msg:
     def __getitem__(self, i):
         return self._items[i]
 
+    def extend(self, values):            # a repeated scalar field (joint angles)
+        self._items.extend(values)
+
+    def append(self, value):
+        self._items.append(value)
+
 
 class FakeArm:
     """``end``/``abort``: the event values to notify with; the real Base_pb2's
@@ -126,7 +140,8 @@ class FakeArm:
         self.object_at = None
         self.finger = 0.0
         self.finger_target = 0.0
-        self.pose = [0.3, 0.0, 0.3, 180.0, 0.0, 90.0]   # flange
+        self.pose = [0.3, 0.0, 0.3, 180.0, 0.0, -90.0]  # the pose it reports and takes (fingers down, yaw 0)
+        self.tool = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]      # the tool set on it (none: the flange)
         self.joints = [0.0, 344.0, 180.0, 214.0, 0.0, 310.0, 90.0]  # degrees, 7-DOF
         self.force = [0.0, 0.0, 0.0]
         self.actions, self.grips = [], []
@@ -141,6 +156,13 @@ class FakeArm:
         self.firmware = "2.8.0"
         self.servoing = SINGLE_LEVEL_SERVOING
         self.reach = 0.9            # m from the base: farther is out of reach
+        # The arm's own limits (the lab's Web App settings, 2026-11-30): joint moves
+        # (deg/s), straight-line moves (m/s, deg/s).
+        self.joint_speed_limit = 25.0
+        # Joint position limits, as the lab's arm reports them in a refusal (2026-12-01:
+        # joint 4, +-147.82 deg); the others not measured.
+        self.position_limits = {3: 147.82}
+        self.twist_linear_limit, self.twist_angular_limit = 0.1, 20.0
         self.twist, self.twists = None, []
         self._moved_at = None
         self.contact_z, self.contact_force = None, 20.0
@@ -211,7 +233,41 @@ class FakeArm:
     def ValidateWaypointList(self, trajectory):
         errors = []
         for k in range(len(trajectory.waypoints)):
-            p = trajectory.waypoints[k].cartesian_waypoint.pose
+            w = trajectory.waypoints[k]
+            if _has(w, "angular_waypoint"):
+                # A joint move: refused with no time, too fast for the limit (the
+                # mean speed of the largest turn against it: the real arm's peak is
+                # higher, by a profile the stand-in does not model).
+                a = w.angular_waypoint
+                if not a.duration > 0:
+                    raise self.Refused("Server error name=ERROR_DEVICE, sub name=METHOD_FAILED "
+                                       "=> Duration must be greater than zero")
+                # A joint past its limit now: every move refused, whatever the target
+                # (the real arm, out of Kinova's retract posture).
+                past = [(j, (self.joints[j] + 180.0) % 360.0 - 180.0, lim)
+                        for j, lim in self.position_limits.items()
+                        if abs((self.joints[j] + 180.0) % 360.0 - 180.0) > lim]
+                if past:
+                    j, value, lim = past[0]
+                    errors.append(Msg(error_type=TRAJECTORY_ERRORS["TRAJECTORY_ERROR_TYPE_INVALID_JOINT_POSITION"],
+                                      waypoint_index=k, error_value=self.joints[j], min_value=-lim,
+                                      max_value=lim,
+                                      message="Invalid Joint Position - Provided Waypoints Lead to "
+                                              "Go Over Position Limits on Actuator (%d) and "
+                                              "Segment (0)." % j))
+                    continue
+                turn = max(abs((float(a.angles[i]) - q + 180.0) % 360.0 - 180.0)
+                           for i, q in enumerate(self.joints))
+                if turn == 0.0:
+                    errors.append(Msg(error_type=TRAJECTORY_ERRORS["TRAJECTORY_ERROR_TYPE_ZERO_DISTANCE"],
+                                      waypoint_index=k, message="no motion", error_value=0.0,
+                                      max_value=0.0))
+                elif turn / a.duration > self.joint_speed_limit:
+                    errors.append(Msg(error_type=TRAJECTORY_ERRORS["TRAJECTORY_ERROR_TYPE_INVALID_JOINT_SPEED"],
+                                      waypoint_index=k, message="too fast",
+                                      error_value=turn / a.duration, max_value=self.joint_speed_limit))
+                continue
+            p = w.cartesian_waypoint.pose
             if (p.x ** 2 + p.y ** 2 + p.z ** 2) ** 0.5 > self.reach:
                 errors.append(Msg(error_type=TRAJECTORY_ERRORS["TRAJECTORY_ERROR_TYPE_OUTSIDE_WORKSPACE"],
                                   waypoint_index=k, message=""))
@@ -312,8 +368,14 @@ class FakeArm:
 
     def SendGripperCommand(self, command):
         self._refuse()
-        self.grips.append(command.gripper.finger[0].value)
-        self.finger_target = command.gripper.finger[0].value
+        value = command.gripper.finger[0].value
+        if getattr(command, "mode", GRIPPER_POSITION) == GRIPPER_SPEED:
+            # As Kortex's: a positive speed opens, a negative one closes, 0 stops.
+            self.speed_grips = getattr(self, "speed_grips", []) + [value]
+            self.finger_target = self.finger if value == 0 else (0.0 if value > 0 else 1.0)
+            return
+        self.grips.append(value)
+        self.finger_target = value
 
     def GetMeasuredGripperMovement(self, request):
         target = self.finger_target
@@ -324,6 +386,19 @@ class FakeArm:
         measure = Msg()
         measure.finger.add().value = self.finger
         return measure
+
+    # ---- ControlConfigClient ------------------------------------------------
+    def GetAllKinematicSoftLimits(self):
+        return Msg(kinematic_limits_list=[
+            Msg(control_mode=CONTROL_MODES["CARTESIAN_TRAJECTORY"],
+                twist_linear=self.twist_linear_limit, twist_angular=0.0),
+            Msg(control_mode=CONTROL_MODES["CARTESIAN_WAYPOINT_TRAJECTORY"],
+                twist_linear=self.twist_linear_limit, twist_angular=self.twist_angular_limit)])
+
+    def GetToolConfiguration(self):
+        t = self.tool
+        return Msg(tool_transform=Msg(x=t[0], y=t[1], z=t[2], theta_x=t[3], theta_y=t[4],
+                                      theta_z=t[5]))
 
     # ---- BaseCyclicClient ---------------------------------------------------
     def RefreshFeedback(self):
@@ -389,13 +464,16 @@ def _modules(fake):
                    GRIPPER_SPEED=GRIPPER_SPEED, GRIPPER_POSITION=GRIPPER_POSITION,
                    REACH_JOINT_ANGLES=REACH_JOINT_ANGLES, ServoingMode=Enum(SERVOING_MODES),
                    JOINT_CONSTRAINT_SPEED=2,       # the real Base_pb2's value (2.8.0)
+                   JOINT_CONSTRAINT_DURATION=1,
                    SubErrorCodes=Enum(SUB_ERRORS), TrajectoryErrorType=Enum(TRAJECTORY_ERRORS),
+                   **TRAJECTORY_ERRORS,
                    ShapeType=Enum(SHAPES), **FRAMES,
                    **{n: message(n) for n in ("Action", "GripperCommand", "GripperRequest",
                                               "ServoingModeInformation", "NotificationOptions",
                                               "RequestedActionType", "ActionNotification",
                                               "IKData", "WaypointList", "TwistCommand")})
     common_pb2 = mod("kortex_api.autogen.messages.Common_pb2", ArmState=Enum(ARM_STATES))
+    control_config_pb2 = mod("kortex_api.autogen.messages.ControlConfig_pb2", **CONTROL_MODES)
     device_config_pb2 = mod("kortex_api.autogen.messages.DeviceConfig_pb2", VISION=VISION)
     vision_config_pb2 = mod("kortex_api.autogen.messages.VisionConfig_pb2",
                             Resolution=Enum(RESOLUTIONS), Sensor=Enum(SENSORS), **SENSORS,
@@ -421,6 +499,9 @@ def _modules(fake):
         "kortex_api.autogen.client_stubs.BaseCyclicClientRpc": mod(
             "kortex_api.autogen.client_stubs.BaseCyclicClientRpc",
             BaseCyclicClient=lambda router: fake),
+        "kortex_api.autogen.client_stubs.ControlConfigClientRpc": mod(
+            "kortex_api.autogen.client_stubs.ControlConfigClientRpc",
+            ControlConfigClient=lambda router: fake),
         "kortex_api.autogen.client_stubs.DeviceManagerClientRpc": mod(
             "kortex_api.autogen.client_stubs.DeviceManagerClientRpc",
             DeviceManagerClient=lambda router: fake),
@@ -430,6 +511,7 @@ def _modules(fake):
         "kortex_api.autogen.messages": mod("kortex_api.autogen.messages",
                                            Base_pb2=base_pb2, Session_pb2=session_pb2,
                                            Common_pb2=common_pb2,
+                                           ControlConfig_pb2=control_config_pb2,
                                            DeviceConfig_pb2=device_config_pb2,
                                            VisionConfig_pb2=vision_config_pb2),
         "kortex_api.autogen.messages.DeviceConfig_pb2": device_config_pb2,
@@ -437,6 +519,7 @@ def _modules(fake):
         "kortex_api.autogen.messages.Base_pb2": base_pb2,
         "kortex_api.autogen.messages.Session_pb2": session_pb2,
         "kortex_api.autogen.messages.Common_pb2": common_pb2,
+        "kortex_api.autogen.messages.ControlConfig_pb2": control_config_pb2,
     }
 
 

@@ -35,13 +35,12 @@ from moveit_configs_utils import MoveItConfigsBuilder
 
 MOVEIT_PACKAGE = "kinova_gen3_7dof_robotiq_2f_85_moveit_config"
 ARM_JOINTS = [f"joint_{k}" for k in range(1, 8)]
-GRIPPER_JOINTS = {"robotiq_2f_140": "finger_joint", "robotiq_2f_85": "robotiq_85_left_knuckle_joint"}
+GRIPPER_JOINTS = {"robotiq_2f_140": "finger_joint"}
 
 
 def srdf_for(text: str, gripper: str) -> str:
-    """Kinova's SRDF (written for the 2F-85), without the 2F-85's gripper if another is on."""
-    if gripper == "robotiq_2f_85":
-        return text
+    """Kinova's SRDF (written for the 2F-85, the gripper it ships a MoveIt
+    configuration for), without that gripper's group."""
     text = re.sub(r'<group name="gripper">.*?</group>\s*', "", text, flags=re.S)
     text = re.sub(r'<group_state name="[^"]*" group="gripper">.*?</group_state>\s*', "", text,
                   flags=re.S)
@@ -138,7 +137,7 @@ def generate_launch_description():
         DeclareLaunchArgument("use_fake_hardware", default_value="false",
                               description="ros2_control's mock hardware instead of the arm"),
         DeclareLaunchArgument("gripper", default_value="robotiq_2f_140",
-                              choices=["", "robotiq_2f_85", "robotiq_2f_140"]),
+                              choices=["", "robotiq_2f_140"]),
         DeclareLaunchArgument("gripper_joint_name", default_value="",
                               description="default: the gripper's (finger_joint for the 2F-140)"),
         DeclareLaunchArgument("gripper_max_velocity", default_value="100.0"),

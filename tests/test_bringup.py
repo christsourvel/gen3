@@ -116,3 +116,15 @@ def test_with_paper_it_reads_where_you_jogged_to_and_never_descends(rig):
                        ask=jog, say=lambda _: None)
     assert record["table"]["plane"]["z0"] == pytest.approx(0.021)
     assert not fake.twists and "moving_noise" not in record
+
+
+def test_a_new_bringup_keeps_the_camera_shift(tmp_path):
+    """The camera's shift is measured apart from a bringup: saving a new bringup
+    over the file keeps it."""
+    from gen3 import bringup as b
+    path = tmp_path / "gen3.json"
+    path.write_text('{"camera_shift": [0.005, 0.0, 0.01], "camera_shift_measured": "ruler"}')
+    b.save({"table": {"plane": {"z0": 0.02}}}, path)
+    saved = b.load(path)
+    assert saved["camera_shift"] == [0.005, 0.0, 0.01] and saved["camera_shift_measured"] == "ruler"
+    assert saved["table"]["plane"]["z0"] == 0.02
