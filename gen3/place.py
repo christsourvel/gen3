@@ -72,6 +72,7 @@ class Found:
     width: float            # across it: what the fingers close on
     closing: float          # the direction the fingers close along: across the object
     points: int             # depth points on it
+    box: Optional[list] = None   # the model's box it was found in ([ymin, xmin, ymax, xmax], 0..1000)
 
 
 # ---- 2. find: the model's box ------------------------------------------------------
@@ -232,7 +233,7 @@ def nearest_yaw(closing: float, tool_pose) -> float:
     return math.remainder(best, 2 * math.pi)
 
 
-def grip_height(found: Found, tip: float, gripper: str = "2f140") -> float:
+def grip_height(found: Found, tip: float) -> float:
     """Where the grip point goes for the fingertips to end up halfway up the
     object, but never nearer the surface than ``tip``, once closed on it. The grip
     point is the fingertips closed all the way (gen3.gripper); closed on the
@@ -240,7 +241,7 @@ def grip_height(found: Found, tip: float, gripper: str = "2f140") -> float:
     much lower. (Open, on the way down, they are higher still.)"""
     from gen3.gripper import rise
     fingertips = max((found.top + found.table) / 2, found.table + tip)
-    return fingertips - rise(found.width, gripper)
+    return fingertips - rise(found.width)
 
 
 # ---- the run ------------------------------------------------------------------------
@@ -293,9 +294,6 @@ def main(argv=None) -> int:
     p.add_argument("--tip", type=float, default=0.005,
                    help="m: the least gap left between the fingertips and the surface once "
                         "closed (a ruler's uncertainty on the server's --tcp-offset)")
-    p.add_argument("--gripper", default="2f140", choices=["2f140", "2f85"],
-                   help="the Robotiq gripper on the arm: its stroke, and how far its "
-                        "fingertips rise as it opens (gen3.gripper)")
     p.add_argument("--look-only", action="store_true", help="find it and say where; no motion")
     p.add_argument("--hover", type=float, default=HOVER,
                    help="m above the object's top where it stops for you to check")
@@ -367,7 +365,7 @@ def main(argv=None) -> int:
             # 4. hover: of the two ways round, the one the wrist is nearer
             x, y = found.centre
             yaw = nearest_yaw(found.closing, arm.tool_pose())
-            z = grip_height(found, args.tip, args.gripper)
+            z = grip_height(found, args.tip)
             above = [x, y, found.top + args.hover]
             _ask(f"hover {args.hover * 100:.0f} cm above it at ({x:.3f}, {y:.3f}, "
                  f"{above[2]:.3f})", args.yes)
@@ -376,7 +374,7 @@ def main(argv=None) -> int:
             # Open no wider than it needs (the 2F-140 opens to 14 cm, and would
             # land a pad on what lies beside): its width and SPARE each side.
             from gen3.gripper import closing_for
-            arm.set_gripper(closing_for(found.width + 2 * SPARE, args.gripper))
+            arm.set_gripper(closing_for(found.width + 2 * SPARE))
             # 5. take
             _ask(f"check the fingers are over it; down to z {z:.3f} and close", args.yes)
             if not arm.move_to([x, y, z], yaw):
@@ -421,7 +419,9 @@ def look(arm, args, api_key: str, streams):
     depth_k, color_k = arm.camera_intrinsics("depth"), arm.camera_intrinsics("color")
     # Frames that arrive after the arm has stopped here: the newest of each.
     now = time.monotonic()
-    rgb, raw = color.wait_newer(now, 30.0), depth.wait_newer(now, 30.0)
+    from gen3.camera import settled
+    rgb = settled(color)                                 # not the first, blurred frame
+    raw = depth.wait_newer(time.monotonic(), 30.0)
     if rgb is None or raw is None:
         raise SystemExit("no new picture in 30 s from the %s stream (%s)" % (
             "colour" if rgb is None else "depth",
@@ -440,6 +440,8 @@ def look(arm, args, api_key: str, streams):
         raise SystemExit(f"the model does not see {args.name}")
     found = locate(depth_metres(raw), depth_k, depth_pose, color_k, color_pose, box, hand)
     approx = rough(depth_metres(raw), depth_k, depth_pose, color_k, color_pose, box, hand)
+    if found is not None:
+        found.box = list(box)
     record["found"] = asdict(found) if found else None
     record["rough"] = None if approx is None else {
         "centre": approx[0].tolist(), "top": approx[1], "size": approx[2]}
@@ -508,7 +510,7 @@ def _checked(found: Optional[Found], args) -> Found:
     if found is None:
         raise SystemExit("nothing stands out of the surface in that box")
     from gen3.gripper import stroke
-    if found.width >= stroke(args.gripper):
+    if found.width >= stroke():
         raise SystemExit(f"{found.width * 1000:.0f} mm across: wider than the gripper opens")
     return found
 

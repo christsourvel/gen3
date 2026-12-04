@@ -234,3 +234,35 @@ def test_real_time_runs_at_the_clocks_pace():
         start = arm.now()
         time.sleep(0.3)
         assert arm.now() - start == pytest.approx(0.3, abs=0.15)
+
+
+def test_a_bench_scene_and_a_real_camera_lens_replace_the_defaults():
+    """A particular bench (the lab's two desks) instead of the default table, and a
+    real colour camera's calibration, its optical centre off the picture's middle."""
+    from gen3.sim import SimArm
+    lens = {"width": 1280, "height": 720, "fx": 1297.67, "fy": 1298.63, "cx": 620.91, "cy": 238.28}
+    scene = [{"name": "desk", "type": "box", "size": [0.23, 0.37, 0.015],
+              "pos": [0.48, 0.0, 0.006], "rgba": [0.7, 0.7, 0.7, 1], "floor_z": -0.74}]
+    arm = SimArm(time_scale=None, scene=scene, color_camera=lens, light="even")
+    names = [arm.model.geom(i).name for i in range(arm.model.ngeom)]
+    assert "desk" in names and "table" not in names
+    assert arm.camera_intrinsics("color") == dict(lens, distortion=[0.0] * 5)
+    assert arm.render("color").shape == (720, 1280, 3)
+    arm.close()
+
+
+def test_a_weld_holds_where_it_was_turned_on_even_after_a_rebuild():
+    from gen3.sim import SimArm
+    arm = SimArm(time_scale=None)
+    arm.add_box("box", size=[0.10, 0.06, 0.02], pos=[0.45, 0.0])
+    arm.add_box("lid", size=[0.10, 0.06, 0.005], pos=[0.30, 0.20])
+    arm.add_weld("snap", "box", "lid")
+    arm.place_object("lid", [0.45, 0.0, 0.0225])
+    arm.set_weld("snap", True)
+    arm.add_box("other", size=[0.02, 0.02, 0.02], pos=[0.6, 0.3])     # rebuilds the model
+    arm.connect()
+    arm.sleep(0.5)
+    box, lid = arm.object_pose("box"), arm.object_pose("lid")
+    assert arm.weld_on("snap")
+    assert abs(lid[0] - box[0]) < 0.002 and abs(lid[1] - box[1]) < 0.002
+    arm.close()

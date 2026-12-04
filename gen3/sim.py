@@ -210,11 +210,23 @@ class SimArm(Arm):
                  table: Sequence[Sequence[float]] = ((-0.30, 0.90), (-0.60, 0.60)),
                  zones: Sequence[dict] = (), time_scale: Optional[float] = 1.0,
                  depth_noise: float = 1.0, force_noise: float = 0.3, seed: int = 0,
-                 camera_hz: float = 15.0, **kortex_options):
+                 camera_hz: float = 15.0, scene: Optional[Sequence[dict]] = None,
+                 color_camera: Optional[dict] = None, light: str = "spot",
+                 **kortex_options):
         """The options the real arm takes mean the same here. ``kortex_options``
         (ip, username, ...) are taken and ignored, so a script can switch backends
         with one word. ``zones``: protection zones, axis-aligned boxes {"name",
-        "origin" (centre), "dimensions", "enabled"} in the world frame."""
+        "origin" (centre), "dimensions", "enabled"} in the world frame.
+
+        A particular bench instead of the default table: ``scene``, the fixed shapes
+        to build ({"name", "type": "box" | "cylinder", "size" (MuJoCo's: half
+        sizes; radius and half height), "pos", "rgba", "collide" (default True)},
+        world frame) with the floor at ``floor_z`` of the first that gives one, else
+        0.75 below the base; ``color_camera``, a real camera's calibration
+        ({"width", "height", "fx", "fy", "cx", "cy"}: the colour camera then renders
+        with that lens, its optical centre where the calibration has it); ``light``,
+        "spot" (the default: one over the table) or "even" (light from above, the
+        same everywhere: a room's ceiling lights)."""
         import mujoco
         self.mj = mujoco
         self.base = np.asarray(base, dtype=float)
@@ -226,6 +238,9 @@ class SimArm(Arm):
         self.table = tuple(tuple(map(float, r)) for r in table)
         self.zones = [dict(z, enabled=z.get("enabled", True)) for z in zones]
         self.time_scale, self.camera_hz = time_scale, camera_hz
+        self.scene = [dict(g) for g in scene] if scene else None
+        self.color_camera = dict(color_camera) if color_camera else None
+        self.light = light
         self.force_noise = force_noise
         self.rng = np.random.default_rng(seed)
         self._depth_errors = _D410(depth_noise, seed=seed) if depth_noise > 0 else None
@@ -270,25 +285,59 @@ class SimArm(Arm):
             m = flange @ mount_matrix(sensor) @ optical_to_mujoco
             q = np.zeros(4)
             mj.mju_mat2Quat(q, m[:3, :3].flatten())
-            bracelet.add_camera(name=f"vision_{sensor}", pos=m[:3, 3].tolist(), quat=q.tolist(),
-                                fovy=math.degrees(2 * math.atan(h / 2 / f)), resolution=[w, h])
-        arm.visual.global_.offwidth = max(w for w, _, _ in CAMERAS.values())
-        arm.visual.global_.offheight = max(h for _, h, _ in CAMERAS.values())
+            camera = bracelet.add_camera(name=f"vision_{sensor}", pos=m[:3, 3].tolist(),
+                                         quat=q.tolist(),
+                                         fovy=math.degrees(2 * math.atan(h / 2 / f)),
+                                         resolution=[w, h])
+            if sensor == "color" and self.color_camera:
+                c = self.color_camera
+                cw, ch = int(c["width"]), int(c["height"])
+                camera.resolution = [cw, ch]
+                camera.sensor_size = [cw * 1e-6, ch * 1e-6]       # 1 um pixels: scale only
+                camera.focal_pixel = [float(c["fx"]), float(c["fy"])]
+                # MuJoCo's principal point, from the picture's middle, both offsets
+                # towards its top left (measured on the render, 2026-11-30).
+                camera.principal_pixel = [cw / 2 - float(c["cx"]), ch / 2 - float(c["cy"])]
+        sizes = [(w, h) for w, h, _ in CAMERAS.values()]
+        if self.color_camera:
+            sizes.append((int(self.color_camera["width"]), int(self.color_camera["height"])))
+        arm.visual.global_.offwidth = max(w for w, _ in sizes)
+        arm.visual.global_.offheight = max(h for _, h in sizes)
 
         bx, by, bz = self.base
         arm.body("base_link").pos = [bx, by, bz]
         world = arm.worldbody
         (x0, x1), (y0, y1) = self.table
-        world.add_light(pos=[bx + (x0 + x1) / 2, by, bz + 1.6], dir=[0, 0, -1],
-                        diffuse=[0.8, 0.8, 0.8], castshadow=True)
+        if self.light == "even":
+            # No hard shadows: a directional light's over the whole floor came out
+            # speckled, and a room's ceiling light is diffuse.
+            world.add_light(pos=[bx + (x0 + x1) / 2, by, bz + 1.6], dir=[0.1, 0.1, -1],
+                            diffuse=[0.75, 0.75, 0.75], castshadow=False,
+                            type=mj.mjtLightType.mjLIGHT_DIRECTIONAL)
+        else:
+            world.add_light(pos=[bx + (x0 + x1) / 2, by, bz + 1.6], dir=[0, 0, -1],
+                            diffuse=[0.8, 0.8, 0.8], castshadow=True)
         world.add_light(pos=[bx - 0.8, by - 1.0, bz + 1.2], dir=[0.5, 0.6, -0.6],
                         diffuse=[0.3, 0.3, 0.3])
+        floor_z = next((float(g["floor_z"]) for g in (self.scene or []) if "floor_z" in g),
+                       bz - 0.75)
         world.add_geom(name="floor", type=mj.mjtGeom.mjGEOM_PLANE, size=[3, 3, 0.1],
-                       pos=[bx, by, bz - 0.75], rgba=[0.55, 0.55, 0.55, 1])
-        world.add_geom(name="table", type=mj.mjtGeom.mjGEOM_BOX,
-                       size=[(x1 - x0) / 2, (y1 - y0) / 2, 0.375],
-                       pos=[bx + (x0 + x1) / 2, by + (y0 + y1) / 2, bz - 0.375],
-                       rgba=[0.62, 0.48, 0.32, 1], friction=[0.8, 0.01, 0.001])
+                       pos=[bx, by, floor_z], rgba=[0.55, 0.55, 0.55, 1])
+        if self.scene is None:
+            world.add_geom(name="table", type=mj.mjtGeom.mjGEOM_BOX,
+                           size=[(x1 - x0) / 2, (y1 - y0) / 2, 0.375],
+                           pos=[bx + (x0 + x1) / 2, by + (y0 + y1) / 2, bz - 0.375],
+                           rgba=[0.62, 0.48, 0.32, 1], friction=[0.8, 0.01, 0.001])
+        types = {"box": mj.mjtGeom.mjGEOM_BOX, "cylinder": mj.mjtGeom.mjGEOM_CYLINDER}
+        for k, g in enumerate(self.scene or []):
+            if g.get("type") not in types:
+                continue
+            collide = g.get("collide", True)
+            world.add_geom(name=g.get("name", f"scene_{k}"), type=types[g["type"]],
+                           size=list(map(float, g["size"])), pos=list(map(float, g["pos"])),
+                           rgba=list(map(float, g.get("rgba", (0.6, 0.6, 0.6, 1)))),
+                           friction=[0.8, 0.01, 0.001], contype=1 if collide else 0,
+                           conaffinity=1 if collide else 0)
         for k, zone in enumerate(self.zones):
             if zone["enabled"]:
                 world.add_geom(name=f"zone_{k}", type=mj.mjtGeom.mjGEOM_BOX,
@@ -325,6 +374,18 @@ class SimArm(Arm):
         self._grip_u = m.actuator(GRIPPER_ACTUATOR).id
         self._hand = {m.body(i).id for i in range(m.nbody)
                       if m.body(i).name.startswith("gripper/") or m.body(i).name == "bracelet_link"}
+        # What may not touch the bench: the arm's links past its base, and the
+        # gripper. The bench: the fixed shapes of the world (table, desks, plate).
+        base = m.body("base_link").id
+        moving = set()
+        for i in range(m.nbody):
+            a = i
+            while a > 0 and a != base:
+                a = int(m.body_parentid[a])
+            if a == base and i != base:
+                moving.add(i)
+        self._moving = moving
+        self._bench = {g for g in range(m.ngeom) if int(m.geom_bodyid[g]) == 0}
 
     # ---- objects ----------------------------------------------------------------------
     def add_box(self, name: str, size: Sequence[float], pos: Sequence[float], yaw: float = 0.0,
@@ -393,6 +454,64 @@ class SimArm(Arm):
             self.mj.mj_forward(self.model, self.data)
             self._objects[name] = body
 
+    def place_object(self, name: str, pos: Sequence[float], yaw: float = 0.0,
+                     angles_deg: Optional[Sequence[float]] = None) -> None:
+        """Put an object that can be picked up somewhere else, at rest (setting a
+        scene up, not a physical act): turned by ``yaw`` (rad) about the vertical,
+        or by ``angles_deg`` [theta_x, theta_y, theta_z] as object_pose reports them
+        (on its side, upside down)."""
+        quat = [math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)]
+        if angles_deg is not None:
+            from gen3.poses import rotation
+            q = np.zeros(4)
+            self.mj.mju_mat2Quat(q, rotation(angles_deg).flatten())
+            quat = q.tolist()
+        with self._lock:
+            j = self.model.joint(name)
+            self.data.qpos[j.qposadr[0]:j.qposadr[0] + 7] = [*map(float, pos), *quat]
+            self.data.qvel[j.dofadr[0]:j.dofadr[0] + 6] = 0.0
+            self.mj.mj_forward(self.model, self.data)
+
+    def add_weld(self, name: str, first: str, second: str) -> None:
+        """A weld between two objects, off until set_weld turns it on (a lid that
+        clips onto its box)."""
+        with self._lock:
+            self._spec.add_equality(name=name, type=self.mj.mjtEq.mjEQ_WELD,
+                                    objtype=self.mj.mjtObj.mjOBJ_BODY, name1=first,
+                                    name2=second, active=False)
+            self._recompile()
+            self._welds = dict(getattr(self, "_welds", {}), **{name: (first, second)})
+
+    def set_weld(self, name: str, on: bool) -> None:
+        """Turn a weld on (the second object held where it is now, relative to the
+        first) or off."""
+        mj = self.mj
+        with self._lock:
+            k = self.model.equality(name).id
+            if on:
+                first, second = self._welds[name]
+                mj.mj_forward(self.model, self.data)
+                a, b = self.data.body(first), self.data.body(second)
+                rel_pos = a.xmat.reshape(3, 3).T @ (b.xpos - a.xpos)
+                rel = np.zeros(4)
+                mj.mju_mulQuat(rel, np.array([a.xquat[0], -a.xquat[1], -a.xquat[2],
+                                              -a.xquat[3]]), b.xquat)
+                self.model.eq_data[k, 0:3] = 0.0
+                self.model.eq_data[k, 3:6] = rel_pos
+                self.model.eq_data[k, 6:10] = rel
+                self.model.eq_data[k, 10] = 1.0
+                # Kept: a rebuild of the model (an object added, connect()) starts
+                # from the specification, where the weld holds nothing yet.
+                self._weld_held = dict(getattr(self, "_weld_held", {}),
+                                       **{name: self.model.eq_data[k].copy()})
+            else:
+                getattr(self, "_weld_held", {}).pop(name, None)
+            self.data.eq_active[k] = 1 if on else 0
+
+    def weld_on(self, name: str) -> bool:
+        with self._lock:
+            return bool(self.data.eq_active[self.model.equality(name).id])
+
     def remove(self, name: str) -> None:
         """Take an object away (the window, if open, keeps showing the old model)."""
         with self._lock:
@@ -406,6 +525,10 @@ class SimArm(Arm):
         self.model, self.data = self._spec.recompile(self.model, self.data)
         self._index()
         self._generation += 1
+        for name, held in getattr(self, "_weld_held", {}).items():   # set_weld's, again
+            k = self.model.equality(name).id
+            self.model.eq_data[k] = held
+            self.data.eq_active[k] = 1
 
     def view(self):
         """Open MuJoCo's window on the simulation (it follows the physics). On
@@ -571,6 +694,25 @@ class SimArm(Arm):
             out[k] = value
         return out
 
+    def _touches_bench(self, q: np.ndarray, scratch) -> Optional[str]:
+        """The arm's or the gripper's shape into the bench's (a desk, its edge, the
+        plate, the floor) in posture ``q``: what touches what, or None. A real arm
+        would crash there; the simulation would only push."""
+        mj = self.mj
+        scratch.qpos[:] = self.data.qpos
+        scratch.qpos[self._arm_q] = q
+        mj.mj_fwdPosition(self.model, scratch)
+        for i in range(scratch.ncon):
+            c = scratch.contact[i]
+            if c.dist >= 0:
+                continue
+            g1, g2 = int(c.geom1), int(c.geom2)
+            for a, b in ((g1, g2), (g2, g1)):
+                if a in self._bench and int(self.model.geom_bodyid[b]) in self._moving:
+                    body = self.model.body(int(self.model.geom_bodyid[b])).name
+                    return "%s into %s" % (body, self.model.geom(a).name or "the bench")
+        return None
+
     def _zone_hit(self, flange: np.ndarray) -> Optional[str]:
         grip = flange[:3, 3] + flange[:3, :3] @ [0.0, 0.0, self.tcp_offset]
         for zone in self.zones:
@@ -604,6 +746,9 @@ class SimArm(Arm):
                 return None, "out of reach on the way (no posture puts the tool there)"
             if np.max(np.abs(nxt - q)) > MAX_JOINT_STEP:
                 return None, "the path passes a singularity (the wrist would flip)"
+            hit = self._touches_bench(nxt, scratch)
+            if hit is not None:
+                return None, f"the path touches the bench ({hit})"
             qs.append(nxt)
             q = nxt
         duration = 1.5 * max(dist / self.speed, turn / self.turn_speed_deg, 0.1)
@@ -677,6 +822,15 @@ class SimArm(Arm):
         if goal is None:
             self.last_error = "refused: a joint angle is outside its limits"
             return False
+        # The way there, in joint space, kept off the bench: postures as finely
+        # apart as a straight line is solved (STEP_DEG) checked in turn.
+        scratch = self.mj.MjData(self.model)
+        n = max(1, math.ceil(float(np.max(np.abs(goal - q0))) / math.radians(STEP_DEG)))
+        for k in range(1, n + 1):
+            hit = self._touches_bench(q0 + (goal - q0) * k / n, scratch)
+            if hit is not None:
+                self.last_error = f"refused: the way there touches the bench ({hit})"
+                return False
         duration = 1.5 * math.degrees(float(np.max(np.abs(goal - q0)))) / self.joint_speed_deg
         return self._execute([([q0, goal], duration)], cancel)
 
@@ -834,6 +988,11 @@ class SimArm(Arm):
     def camera_intrinsics(self, sensor: str = "color") -> dict:
         if sensor not in CAMERAS:
             raise ValueError(f"sensor must be 'color' or 'depth', not {sensor!r}")
+        if sensor == "color" and self.color_camera:
+            c = self.color_camera
+            return {"width": int(c["width"]), "height": int(c["height"]), "fx": float(c["fx"]),
+                    "fy": float(c["fy"]), "cx": float(c["cx"]), "cy": float(c["cy"]),
+                    "distortion": [0.0] * 5}
         w, h, f = CAMERAS[sensor]
         return {"width": w, "height": h, "fx": f, "fy": f, "cx": (w - 1) / 2, "cy": (h - 1) / 2,
                 "distortion": [0.0] * 5}
@@ -882,6 +1041,8 @@ class SimArm(Arm):
             self._local.renderers = cache
         if sensor not in cache:
             w, h, _ = CAMERAS[sensor]
+            if sensor == "color" and self.color_camera:
+                w, h = int(self.color_camera["width"]), int(self.color_camera["height"])
             r = self.mj.Renderer(self.model, height=h, width=w)
             if sensor == "depth":
                 r.enable_depth_rendering()

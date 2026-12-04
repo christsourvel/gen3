@@ -12,6 +12,7 @@ the 7-DOF rest posture), with motions that can be cancelled mid-way, gripper wai
 that end when the fingers stop, and a holding range instead of one threshold.
 """
 
+import math
 import threading
 import time
 from typing import Optional, Sequence
@@ -28,6 +29,14 @@ REST_7DOF = (0.0, -0.34906585, 3.14159265, -2.54818071, 0.0, -0.87266463, 1.5707
 
 
 class KortexArm(Arm):
+
+    tool_transform = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # read from the arm on connecting
+    # The fingers' speed as a fraction of the gripper's full speed; None: full
+    # speed (a position command alone). Set by the caller: a choice, not a measure.
+    gripper_speed = None
+    # Where the camera really sits against the mount gen3 assumes (CAMERA_MOUNTS),
+    # in the flange's frame (m): measured on the arm by the caller; zero: as assumed.
+    camera_shift = (0.0, 0.0, 0.0)
 
     def __init__(self, ip: str = "192.168.1.10", username: str = "admin",
                  password: str = "admin", base: Sequence[float] = (0.0, 0.0, 0.0),
@@ -66,6 +75,7 @@ class KortexArm(Arm):
         servoing mode alone, so it cannot disturb whoever is commanding the arm."""
         from kortex_api.autogen.client_stubs.BaseClientRpc import BaseClient
         from kortex_api.autogen.client_stubs.BaseCyclicClientRpc import BaseCyclicClient
+        from kortex_api.autogen.client_stubs.ControlConfigClientRpc import ControlConfigClient
         from kortex_api.autogen.client_stubs.DeviceManagerClientRpc import DeviceManagerClient
         from kortex_api.autogen.client_stubs.VisionConfigClientRpc import VisionConfigClient
         from kortex_api.autogen.messages import Base_pb2, Session_pb2
@@ -105,6 +115,10 @@ class KortexArm(Arm):
         self.base_client, self.cyclic = BaseClient(router), BaseCyclicClient(router)
         self.device_manager = DeviceManagerClient(router)
         self.vision_config = VisionConfigClient(router)
+        self.control_config = ControlConfigClient(router)
+        self.tool_transform = self._read_tool()
+        self._cap_speeds()
+        self._load_camera_shift()
         if not read_only:
             mode = Base_pb2.ServoingModeInformation()
             mode.servoing_mode = Base_pb2.SINGLE_LEVEL_SERVOING
@@ -128,17 +142,121 @@ class KortexArm(Arm):
         with self._lock:
             self.base_client.ClearFaults()
 
+    # ---- the tool set on the arm ----------------------------------------------
+    def _read_tool(self) -> list:
+        """The tool transform set on the arm (Web App: Configurations, Tool):
+        [x, y, z, theta_x, theta_y, theta_z] from the flange. With one set, the arm
+        reports and takes the pose of that point, not the flange's (2026-11-30: the
+        lab's arm had z = 0.2 m, and every pose gen3 read or sent was 0.2 m off along
+        the tool)."""
+        t = self.control_config.GetToolConfiguration().tool_transform
+        return [float(t.x), float(t.y), float(t.z),
+                float(t.theta_x), float(t.theta_y), float(t.theta_z)]
+
+    def _load_camera_shift(self) -> None:
+        """Where the wrist camera really sits against the mount gen3 assumes, if this
+        arm's calibration file (gen3.bringup) records it: "camera_shift", [x, y, z]
+        in the flange's frame (m). A shift set before connecting is kept."""
+        if any(self.camera_shift):
+            return
+        try:
+            from gen3 import bringup
+            shift = bringup.load().get("camera_shift")
+        except (FileNotFoundError, ValueError):
+            return
+        if shift:
+            self.camera_shift = tuple(float(v) for v in shift)
+
+    def _cap_speeds(self) -> None:
+        """Keep the straight-line speeds within the arm's own limits (Web App:
+        2026-11-30, 0.1 m/s and 20 deg/s): a move asked faster is refused, and a
+        turn with almost no travel was refused without a word (the move waited out
+        its time limit). The limits of its trajectory modes that set them."""
+        from kortex_api.autogen.messages import ControlConfig_pb2
+        modes = (ControlConfig_pb2.CARTESIAN_TRAJECTORY,
+                 ControlConfig_pb2.CARTESIAN_WAYPOINT_TRAJECTORY)
+        try:
+            limits = [m for m in self.control_config.GetAllKinematicSoftLimits().kinematic_limits_list
+                      if m.control_mode in modes]
+        except Exception:
+            return
+        linear = [m.twist_linear for m in limits if m.twist_linear > 0]
+        angular = [m.twist_angular for m in limits if m.twist_angular > 0]
+        if linear:
+            self.speed = min(float(self.speed), float(min(linear)))
+        if angular:
+            self.turn_speed_deg = min(float(self.turn_speed_deg), float(min(angular)))
+
+    def _from_arm(self, pose) -> list:
+        """A pose as the arm reports it (its tool's) -> the flange's."""
+        from gen3.camera import pose_matrix
+        from gen3.poses import angles
+        m = pose_matrix(pose) @ np.linalg.inv(pose_matrix(self.tool_transform))
+        return [*m[:3, 3].tolist(), *angles(m[:3, :3])]
+
+    def _to_arm(self, pose) -> list:
+        """A flange pose -> the pose of the arm's tool, which is what it takes."""
+        from gen3.camera import pose_matrix
+        from gen3.poses import angles
+        m = pose_matrix(pose) @ pose_matrix(self.tool_transform)
+        return [*m[:3, 3].tolist(), *angles(m[:3, :3])]
+
     # ---- motion -------------------------------------------------------------
     def _flange(self, pose) -> list:
         """A grip pose in the caller's frame -> the flange pose in the arm's."""
         local = [*(np.asarray(pose[:3], dtype=float) - self.base), *pose[3:6]]
         return [float(v) for v in flange_from_grip(local, self.tcp_offset)]
 
+    # Kinova's stated repeatability for the Gen3 (m): closer than this to a target,
+    # the arm is there as nearly as it can be.
+    REPEATABILITY = 0.0001
+
+    def _already_at(self, pose) -> bool:
+        """The grip point already at ``pose``: the arm sends no end for a move of
+        no length, and the move would wait out its time limit (2026-11-30). Its
+        position within the repeatability, and its turn within the same distance at
+        the grip point's reach from the flange."""
+        from gen3.poses import rotation
+        now = list(self.tool_pose())
+        if np.linalg.norm(np.subtract(now[:3], pose[:3])) > self.REPEATABILITY:
+            return False
+        r = rotation(now[3:6]).T @ rotation(pose[3:6])
+        angle = math.acos(max(-1.0, min(1.0, (np.trace(r) - 1.0) / 2.0)))
+        return angle * self.tcp_offset <= self.REPEATABILITY
+
+    def _halfway(self, pose):
+        """The pose halfway from the grip point's now to ``pose`` if the hand must
+        turn more than a quarter turn to get there, else None. Near a half turn the
+        arm's planner stalls: it turned 171 of 179 deg and never ended, twice
+        (2026-11-30). Each half of a turn up to a half turn is at most a quarter."""
+        from gen3.poses import angles, rotation
+        now = list(self.tool_pose())
+        r0, r1 = rotation(now[3:6]), rotation(pose[3:6])
+        rel = r0.T @ r1
+        angle = math.acos(max(-1.0, min(1.0, (np.trace(rel) - 1.0) / 2.0)))
+        if angle <= math.pi / 2:
+            return None
+        # The axis of the turn (the hand's frame), and half the turn about it.
+        w = np.array([rel[2, 1] - rel[1, 2], rel[0, 2] - rel[2, 0], rel[1, 0] - rel[0, 1]])
+        if np.linalg.norm(w) < 1e-9:                     # a half turn exactly: any axis
+            vals, vecs = np.linalg.eigh(rel + rel.T)    # the one it keeps
+            w = vecs[:, int(np.argmax(vals))]
+        axis = w / np.linalg.norm(w)
+        k = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+        half = np.eye(3) + math.sin(angle / 2) * k + (1 - math.cos(angle / 2)) * (k @ k)
+        middle = (np.asarray(now[:3]) + np.asarray(pose[:3], dtype=float)) / 2
+        return [*middle.tolist(), *angles(r0 @ half)]
+
     def reach(self, pose, cancel=None) -> bool:
         from kortex_api.autogen.messages import Base_pb2
+        if self._already_at(pose):
+            return True
+        halfway = self._halfway(pose)
+        if halfway is not None and not self.reach(halfway, cancel):
+            return False
         action = Base_pb2.Action()
         action.name = "reach"
-        _set_pose(action.reach_pose.target_pose, self._flange(pose))
+        _set_pose(action.reach_pose.target_pose, self._to_arm(self._flange(pose)))
         speed = action.reach_pose.constraint.speed
         speed.translation, speed.orientation = float(self.speed), float(self.turn_speed_deg)
         return self._execute(lambda: self.base_client.ExecuteAction(action), cancel)
@@ -161,7 +279,7 @@ class KortexArm(Arm):
             waypoint = trajectory.waypoints.add()
             waypoint.name = f"waypoint_{k}"
             cartesian = waypoint.cartesian_waypoint
-            _set_pose(cartesian.pose, self._flange(pose))
+            _set_pose(cartesian.pose, self._to_arm(self._flange(pose)))
             cartesian.reference_frame = Base_pb2.CARTESIAN_REFERENCE_FRAME_BASE
             cartesian.maximum_linear_velocity = float(self.speed)
             cartesian.maximum_angular_velocity = float(self.turn_speed_deg)
@@ -199,10 +317,146 @@ class KortexArm(Arm):
             # As the arm reports them, 0..360: its inverse kinematics can answer
             # 363 or -52, which it then refuses as a target (METHOD_FAILED).
             joint.joint_identifier, joint.value = k, float(value) % 360.0
-        # Without a constraint the arm moves its joints at its own default speed.
-        action.reach_joint_angles.constraint.type = Base_pb2.JOINT_CONSTRAINT_SPEED
-        action.reach_joint_angles.constraint.value = float(self.joint_speed_deg)
+        # Without a constraint the arm moves its joints at its own default speed. A
+        # speed constraint is refused (METHOD_FAILED, real arm 2026-11-30: Kortex
+        # lists JOINT_CONSTRAINT_SPEED as not implemented): a duration instead, the
+        # largest joint turn at joint_speed_deg. Joints 1, 3, 5, 7 turn without end
+        # (the short way round); 2, 4, 6 have stops (the way between the angles).
+        now = [float(v) for v in self.joint_positions()]
+        turns = []
+        for k, (q0, q1) in enumerate(zip(now, degrees)):
+            d = (float(q1) - q0 + 180.0) % 360.0 - 180.0
+            if k % 2 == 1:
+                d = ((float(q1) + 180.0) % 360.0) - ((q0 + 180.0) % 360.0)
+            turns.append(abs(d))
+        if max(turns) == 0.0:                         # already there
+            return True
+        if not self._back_inside(degrees, cancel):
+            return False
+        duration = self._joint_move_time(degrees, max(turns) / float(self.joint_speed_deg))
+        if duration is None:
+            return False
+        if duration == 0.0:                           # the arm says it is already there
+            return True
+        action.reach_joint_angles.constraint.type = Base_pb2.JOINT_CONSTRAINT_DURATION
+        action.reach_joint_angles.constraint.value = duration
         return self._execute(lambda: self.base_client.ExecuteAction(action), cancel)
+
+    def _back_inside(self, degrees, cancel=None) -> bool:
+        """A joint already past its position limit (Kinova's retract posture leaves
+        joint 4 at -152.5 deg, its limit 147.8: 2026-12-01) makes the arm refuse
+        every move it checks, whatever the target. Such a joint is turned back to
+        its limit first, alone, by the arm's own reach move, timed by the arm; the
+        limits are the arm's, from its refusal. True if nothing was past a limit, or it is back now."""
+        import re
+        from kortex_api.autogen.messages import Base_pb2
+        wl = Base_pb2.WaypointList()
+        wl.use_optimal_blending = False
+        wp = wl.waypoints.add()
+        wp.name = "check"
+        wp.angular_waypoint.angles.extend([float(v) % 360.0 for v in degrees])
+        # Slow, so only the positions matter: the longest the arm takes (its refusal
+        # of more: "Duration exceeds maximum limit of 100.000000 seconds", 2026-12-01).
+        wp.angular_waypoint.duration = 100.0
+        with self._lock:
+            report = self.base_client.ValidateWaypointList(wl)
+        now = [float(v) for v in self.joint_positions()]
+        back = list(now)
+        for e in report.trajectory_error_report.trajectory_error_elements:
+            if e.error_type != Base_pb2.TRAJECTORY_ERROR_TYPE_INVALID_JOINT_POSITION:
+                continue
+            m = re.search(r"Actuator \((\d+)\)", e.message)
+            if m is None:
+                continue
+            k = int(m.group(1))
+            signed = (now[k] + 180.0) % 360.0 - 180.0
+            if e.min_value <= signed <= e.max_value:
+                continue                                      # the target is out, not the arm
+            back[k] = float(e.min_value if signed < e.min_value else e.max_value)
+        if back == now:
+            return True
+        print("past a joint limit: turning back to it first (%s)" % ", ".join(
+            "joint %d %.1f -> %.1f deg" % (k + 1, (n + 180.0) % 360.0 - 180.0, b)
+            for k, (n, b) in enumerate(zip(now, back)) if b != n))
+        action = Base_pb2.Action()
+        action.name = "back inside the joint limits"
+        for k, value in enumerate(back):
+            joint = action.reach_joint_angles.joint_angles.joint_angles.add()
+            joint.joint_identifier, joint.value = k, float(value) % 360.0
+        # No time given: the arm times it itself, as its stored moves do (Home,
+        # Retract: no constraint); given one (0.72 s from its limits), it refused
+        # the move (METHOD_FAILED, 2026-12-01).
+        if not self._execute(lambda: self.base_client.ExecuteAction(action), cancel):
+            self.last_error = "could not turn back inside the joint limits: " + self.last_error
+            return False
+        return True
+
+    def _joint_move_time(self, degrees, duration: float):
+        """The move's time, made long enough for the arm's own joint speed limits
+        (Web App: 25 deg/s on the lab's arm, 2026-11-30) and acceleration limits.
+        The arm checks a move without making it. Where a joint would go too fast,
+        the time is first stretched by how far over it goes (speeds scale with
+        1/time, accelerations with 1/time squared); if that lands just short, the time is doubled until the arm
+        accepts it, then halved back towards the shortest it accepts. None, with
+        last_error, if the arm refuses the move for any other reason."""
+        from kortex_api.autogen.messages import Base_pb2
+
+        def check(d):
+            wl = Base_pb2.WaypointList()
+            wl.use_optimal_blending = False
+            wp = wl.waypoints.add()
+            wp.name = "check"
+            wp.angular_waypoint.angles.extend([float(v) % 360.0 for v in degrees])
+            wp.angular_waypoint.duration = float(d)
+            try:
+                with self._lock:
+                    report = self.base_client.ValidateWaypointList(wl)
+            except Exception as e:
+                # The arm counts a move too short for its clock as no time at all
+                # (2026-11-30: 0.004 deg off, from rounding the saved angles): there.
+                if "Duration must be greater than zero" in str(e):
+                    return 0.0, []
+                raise
+            errors = list(report.trajectory_error_report.trajectory_error_elements)
+            # Too fast or too hard a start: a longer time cures both (speeds go
+            # with 1/time, accelerations with 1/time squared).
+            still = (Base_pb2.TRAJECTORY_ERROR_TYPE_ZERO_DISTANCE,
+                     Base_pb2.TRAJECTORY_ERROR_TYPE_JOINT_NO_MOTION)
+            if errors and all(e.error_type in still for e in errors):
+                return 0.0, []
+            speed = Base_pb2.TRAJECTORY_ERROR_TYPE_INVALID_JOINT_SPEED
+            accel = Base_pb2.TRAJECTORY_ERROR_TYPE_INVALID_JOINT_ACCELERATION
+            ratios = [e.error_value / e.max_value if e.error_type == speed
+                      else (e.error_value / e.max_value) ** 0.5
+                      for e in errors if e.error_type in (speed, accel)]
+            other = [e.message for e in errors if e.error_type not in (speed, accel)]
+            return (max(ratios, default=None), other)
+
+        over, other = check(duration)
+        if other:
+            self.last_error = "refused: " + "; ".join(other)
+            return None
+        if over is None:
+            return float(duration)
+        if over == 0.0:
+            return 0.0
+        low, high = duration, duration * over
+        while True:                                   # a time the arm accepts
+            over, other = check(high)
+            if other:
+                self.last_error = "refused: " + "; ".join(other)
+                return None
+            if over is None:
+                break
+            low, high = high, 2 * high
+        for _ in range(4):                            # back towards the shortest
+            mid = (low + high) / 2
+            over, other = check(mid)
+            if over is None and not other:
+                high = mid
+            else:
+                low = mid
+        return float(high)
 
     def rest(self, cancel=None) -> bool:
         """The rest posture (folded, out of the way). If the posture has not the
@@ -254,14 +508,20 @@ class KortexArm(Arm):
                 return False
             timeout_s = self.move_timeout_s if timeout_s is None else timeout_s
             deadline = time.monotonic() + timeout_s
-            while not ended.wait(0.02):
-                if cancel is not None and cancel.is_set():
-                    self.stop()
-                    raise Cancelled()
-                if time.monotonic() > deadline:
-                    self.stop()
-                    self.last_error = f"timed out after {timeout_s} s"
-                    return False
+            try:
+                while not ended.wait(0.02):
+                    if cancel is not None and cancel.is_set():
+                        self.stop()
+                        raise Cancelled()
+                    if time.monotonic() > deadline:
+                        self.stop()
+                        self.last_error = f"timed out after {timeout_s} s"
+                        return False
+            except KeyboardInterrupt:
+                # Ctrl+C mid-move: the arm stops too, not only this program (it
+                # would finish the move on its own).
+                self.stop()
+                raise
         finally:
             with self._lock:
                 self.base_client.Unsubscribe(handle)
@@ -342,7 +602,7 @@ class KortexArm(Arm):
         from kortex_api.autogen.messages import Base_pb2
         from kortex_api.Exceptions.KException import KException
         data = Base_pb2.IKData()
-        _set_pose(data.cartesian_pose, self._flange(pose))
+        _set_pose(data.cartesian_pose, self._to_arm(self._flange(pose)))
         for angle in self.joint_positions():
             data.guess.joint_angles.add().value = float(angle)
         try:
@@ -388,10 +648,13 @@ class KortexArm(Arm):
         gen3.camera.deproject() go into the base frame with to_frame(points, this)."""
         from gen3.camera import mount_matrix, pose_matrix
         f = self._feedback()
-        flange = pose_matrix([f.tool_pose_x, f.tool_pose_y, f.tool_pose_z,
-                              f.tool_pose_theta_x, f.tool_pose_theta_y, f.tool_pose_theta_z])
+        flange = pose_matrix(self._from_arm([f.tool_pose_x, f.tool_pose_y, f.tool_pose_z,
+                                             f.tool_pose_theta_x, f.tool_pose_theta_y,
+                                             f.tool_pose_theta_z]))
         flange[:3, 3] += self.base
-        return flange @ mount_matrix(sensor)
+        pose = flange @ mount_matrix(sensor)
+        pose[:3, 3] += flange[:3, :3] @ np.asarray(self.camera_shift, dtype=float)
+        return pose
 
     def color_stream(self, tcp: bool = True):
         from gen3.camera import ColorStream
@@ -431,6 +694,61 @@ class KortexArm(Arm):
 
     # ---- gripper ------------------------------------------------------------
     def set_gripper(self, position: float, cancel=None) -> bool:
+        if self.gripper_speed:
+            self._gripper_slowly(float(position), float(self.gripper_speed), cancel)
+        return self._gripper_to(position, cancel)
+
+    def _gripper_slowly(self, target: float, speed: float, cancel=None) -> None:
+        """Fingers towards ``target`` at ``speed`` (a speed command), stopping once
+        they reach it or stop moving (closed on something). The position command
+        that follows then finishes the move and holds with the gripper's force.
+        Kortex's speed commands: which sign opens is checked on the fingers'
+        own readings (it flips if they move the wrong way)."""
+        from kortex_api.autogen.messages import Base_pb2
+        from kortex_api.Exceptions.KException import KException
+        now = self.gripper_position()
+        if now is None or abs(target - now) < 0.002:   # 0.002: as still, below
+            return
+        sign = 1.0 if target > now else -1.0            # readings: 0 open, 1 closed
+        towards = -sign                                 # Kortex: a positive speed opens
+        flipped = False
+
+        def send(value):
+            command = Base_pb2.GripperCommand()
+            command.mode = Base_pb2.GRIPPER_SPEED
+            finger = command.gripper.finger.add()
+            finger.finger_identifier, finger.value = 1, float(value)
+            with self._lock:
+                self.base_client.SendGripperCommand(command)
+        try:
+            send(towards * speed)
+            start, last, still, first = time.monotonic(), now, 0, now
+            while time.monotonic() - start < self.gripper_timeout_s / speed:
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+                time.sleep(0.05)
+                pos = self.gripper_position()
+                if pos is None:
+                    continue
+                if (target - pos) * sign <= 0:          # there
+                    break
+                if not flipped and (pos - first) * sign < -0.01:   # the wrong way
+                    towards, flipped, first = -towards, True, pos
+                    send(towards * speed)
+                    continue
+                still = still + 1 if abs(pos - last) < 0.002 else 0
+                last = pos
+                if still >= 5 and time.monotonic() - start > 0.3:
+                    break                               # stopped on something
+        except KException:
+            pass                                        # the position command still runs
+        finally:                                        # also on Ctrl+C: the fingers stop
+            try:
+                send(0.0)
+            except KException:
+                pass
+
+    def _gripper_to(self, position: float, cancel=None) -> bool:
         from kortex_api.autogen.messages import Base_pb2
         command = Base_pb2.GripperCommand()
         command.mode = Base_pb2.GRIPPER_POSITION
@@ -514,9 +832,9 @@ class KortexArm(Arm):
         return [float(a.position) for a in actuators]
 
     def _grip(self, f) -> list:
-        grip = grip_from_flange((f.tool_pose_x, f.tool_pose_y, f.tool_pose_z,
-                                 f.tool_pose_theta_x, f.tool_pose_theta_y,
-                                 f.tool_pose_theta_z), self.tcp_offset)
+        grip = grip_from_flange(self._from_arm([f.tool_pose_x, f.tool_pose_y, f.tool_pose_z,
+                                                f.tool_pose_theta_x, f.tool_pose_theta_y,
+                                                f.tool_pose_theta_z]), self.tcp_offset)
         return [*(np.asarray(grip[:3]) + self.base).tolist(), *grip[3:]]
 
     def tool_pose(self) -> list:

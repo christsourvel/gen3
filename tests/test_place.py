@@ -93,7 +93,6 @@ def test_it_is_gripped_halfway_up_but_never_with_the_fingertips_on_the_table():
     assert grip_height(flat, tip=0.02) == pytest.approx(0.02 - rise(0.03))
     assert rise(0.03) == pytest.approx(0.001, abs=3e-4)
     assert grip_height(wide, tip=0.02) == pytest.approx(0.02 - rise(0.10))   # 11 mm lower
-    assert grip_height(wide, tip=0.02, gripper="2f85") == pytest.approx(0.02)
 
 
 def test_the_2f140s_fingertips_drop_as_robotiqs_manual_says():

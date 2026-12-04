@@ -191,6 +191,25 @@ class _Latest:
         self.close()
 
 
+def settled(stream, timeout_s: float = 30.0):
+    """A colour frame once the picture has settled after a move: frames from now
+    on until one is no sharper than the sharpest before it (its edges: the
+    variance of the Laplacian); the sharpest. The first frame after the arm
+    stops is blurred (2026-12-01, the real arm: sharpness 3 and 9 against 63-77
+    a moment later; a model then found no tiger head in a sharp-looking box)."""
+    import time as _time
+    import cv2
+    best, best_sharp = None, -1.0
+    while True:
+        frame = stream.wait_newer(_time.monotonic(), timeout_s)
+        if frame is None:
+            return best
+        sharp = cv2.Laplacian(cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY), cv2.CV_64F).var()
+        if sharp <= best_sharp:
+            return best
+        best, best_sharp = frame, sharp
+
+
 class ColorStream(_Latest):
     """The colour stream, read in a thread: latest() is RGB (H, W, 3). Over TCP
     (``tcp``), which gets through Docker's NAT; reconnects if the stream drops."""

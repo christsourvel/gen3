@@ -296,8 +296,16 @@ def bringup(arm: Arm, spots: Sequence[Sequence[float]], start_z: float = 0.10,
 
 
 def save(record: dict, path=None) -> Path:
+    """The record to the file; what was measured apart from a bringup (the camera's
+    shift) kept from the file it replaces."""
     p = Path(path) if path else default_path()
     p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists():
+        with open(p) as f:
+            old = json.load(f)
+        for key in ("camera_shift", "camera_shift_measured"):
+            if key in old and key not in record:
+                record = {**record, key: old[key]}
     with open(p, "w") as f:
         json.dump(record, f, indent=2)
     return p

@@ -1,4 +1,4 @@
-"""Pose conventions for a Gen3 with a Robotiq 2F-85.
+"""Pose conventions for a Gen3 with a Robotiq 2F-140.
 
 A pose is [x, y, z, theta_x, theta_y, theta_z]: metres and degrees, x-y-z
 extrinsic angles (R = Rz Ry Rx), the convention the Kortex API reports and takes.
@@ -7,7 +7,7 @@ Callers think in the **grip point**, between the fingertips. The arm thinks in i
 tool frame. With no tool set in the Kinova Web App, the tool frame is the flange
 (kortex_description's end_effector_link): its z points out of the bracelet, the
 fingertips lie ``tcp_offset`` along it, and the fingers close along its x (as
-kortex_description mounts the 2F-85 and 2F-140; checked on the lab's arm with a
+kortex_description mounts the 2F-140; checked on the lab's arm with a
 2F-140, 2026-11-24, by a pick and by the wrist camera's view of the fingers). So
 for any orientation R:
 
