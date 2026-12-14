@@ -58,7 +58,7 @@ from typing import Optional, Sequence
 import numpy as np
 
 from gen3.arm import Arm, Cancelled
-from gen3.camera import CAMERA_MOUNTS, MIN_DEPTH, _Latest, mount_matrix, pose_matrix
+from gen3.camera import MIN_DEPTH, _Latest, mount_matrix, pose_matrix
 from gen3.kortex import REST_7DOF        # the rest posture (rad), as on the arm
 from gen3.poses import (TCP_OFFSET, YAW_OFFSET_DEG, angles, flange_from_grip, grip_from_flange,
                         joint_degrees)

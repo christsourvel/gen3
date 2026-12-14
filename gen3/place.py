@@ -418,7 +418,6 @@ def look(arm, args, api_key: str, streams):
     hand = float(arm.tool_point()[2])
     depth_k, color_k = arm.camera_intrinsics("depth"), arm.camera_intrinsics("color")
     # Frames that arrive after the arm has stopped here: the newest of each.
-    now = time.monotonic()
     from gen3.camera import settled
     rgb = settled(color)                                 # not the first, blurred frame
     raw = depth.wait_newer(time.monotonic(), 30.0)
@@ -509,8 +508,8 @@ def centre_camera(arm, args, approx, camera, cameras) -> bool:
 def _checked(found: Optional[Found], args) -> Found:
     if found is None:
         raise SystemExit("nothing stands out of the surface in that box")
-    from gen3.gripper import stroke
-    if found.width >= stroke():
+    from gen3.gripper import STROKE
+    if found.width >= STROKE:
         raise SystemExit(f"{found.width * 1000:.0f} mm across: wider than the gripper opens")
     return found
 

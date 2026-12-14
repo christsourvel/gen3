@@ -73,9 +73,9 @@ def _table_2f140(steps: int = 141):
     return opening[::-1], rows[::-1, 1], closed[::-1]           # rising opening
 
 
-# The real gripper's stroke (m), and the flange to the closed fingertips with
-# Robotiq's coupling (m): the manual's table 6.2.3.
-STROKE, TCP = 0.140, 0.244
+# The real gripper's stroke (m): the manual's table 6.2.3. (The flange to the closed
+# fingertips is gen3.poses.TCP_OFFSET.)
+STROKE = 0.140
 _OPENING, _TIP, _CLOSED = _table_2f140()
 
 
@@ -103,6 +103,3 @@ def width_at(position: float) -> float:
     return float(np.interp(position, np.asarray(_CLOSED)[order],
                            np.asarray(_OPENING)[order])) * STROKE
 
-
-def stroke() -> float:
-    return STROKE

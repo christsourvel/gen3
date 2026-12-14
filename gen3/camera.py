@@ -326,36 +326,3 @@ class DepthStream(_Latest):
             except subprocess.TimeoutExpired:
                 process.kill()
 
-
-class VisionModule:
-
-    def __init__(self, ip: str = "192.168.1.10"):
-        self.ip = ip
-
-    def color(self, flush: int = 5) -> Optional[np.ndarray]:
-        """One RGB picture, or None. Opens the stream, skips ``flush`` frames the
-        stream had buffered, and closes it again: slow (about a second) but always
-        current. ColorStream keeps it open instead, for video."""
-        import cv2
-        capture = cv2.VideoCapture(f"rtsp://{self.ip}/color")
-        try:
-            frame = None
-            for _ in range(flush):
-                ok, grabbed = capture.read()
-                frame = grabbed if ok else frame
-            return None if frame is None else cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        finally:
-            capture.release()
-
-    def depth(self, width: int = 480, height: int = 270, timeout: float = 5.0) -> Optional[np.ndarray]:
-        """One depth picture (uint16 millimetres), or None: opens the stream, takes
-        the third frame (the first may be from before), closes it. DepthStream
-        keeps it open instead."""
-        with DepthStream(self.ip, width, height) as stream:
-            t = time.monotonic()
-            for _ in range(3):
-                frame = stream.wait_newer(t, timeout)
-                if frame is None:
-                    return None
-                t = stream.latest()[1]
-            return frame

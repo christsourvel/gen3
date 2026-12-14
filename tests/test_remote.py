@@ -130,7 +130,6 @@ def test_the_arm_stops_when_the_caller_that_moved_it_goes_away():
 
 
 def test_the_server_listens_on_this_machine_only_by_default():
-    import argparse
     import gen3.serve as s
     import inspect
     assert "default='127.0.0.1'" in inspect.getsource(s.main)
