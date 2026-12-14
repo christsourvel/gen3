@@ -7,9 +7,8 @@ angles") action, and the arm's controller takes it there, within its joint limit
 in a straight line in Cartesian space. Nothing avoids obstacles: set protection
 zones in the Web App.
 
-Started from the diploma thesis's takeover_kinova/kortex.py (pose conventions,
-the 7-DOF rest posture), with motions that can be cancelled mid-way, gripper waits
-that end when the fingers stop, and a holding range instead of one threshold.
+Motions can be cancelled mid-way, gripper waits end when the fingers stop, and
+holding() reads a range, not one threshold.
 """
 
 import math

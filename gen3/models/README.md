@@ -1,7 +1,5 @@
 # Robot models for the simulated arm (gen3.sim)
 
-Copied from the diploma thesis's `takeover_kinova/models`:
-
 - `kinova_gen3/`: the Kinova Gen3 **7-DOF** arm with the vision module in its bracelet,
   the lab's arm (7 actuators, checked on the arm 2026-11-24). From
   [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) commit cda5236,

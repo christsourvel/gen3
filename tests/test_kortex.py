@@ -105,7 +105,7 @@ def test_closing_on_nothing_is_not_holding(rig):
 def test_closing_on_something_is_holding_and_open_is_not(rig):
     arm, fake = rig
     fake.object_at = 0.55
-    assert not arm.holding()                  # open: not holding (the thesis's check said it was)
+    assert not arm.holding()                  # open: not holding (one threshold said it was)
     arm.set_gripper(1.0)
     assert arm.gripper_position() == pytest.approx(0.55) and arm.holding()
     fake.drop()

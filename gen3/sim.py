@@ -45,8 +45,8 @@ are in simulated time.
 Cameras: colour and depth, rendered where gen3.camera.CAMERA_MOUNTS puts them,
 at the vision module's default sizes and fields of view (Kinova's default
 calibrations); camera_intrinsics() describes the render exactly. The depth has
-the D410's errors (``depth_noise`` 1; 0 for perfect depth): the thesis's sensor
-model. color_stream() and depth_stream() behave like the real streams.
+the D410's errors (``depth_noise`` 1; 0 for perfect depth): a stereo sensor
+model (_D410). color_stream() and depth_stream() behave like the real streams.
 """
 
 import math
@@ -137,8 +137,7 @@ class _Plan:
 
 
 class _D410:
-    """The Gen3 vision module's depth errors on a perfect depth picture, from the
-    diploma thesis's sensor model (takeover_kinova/sensor.py, StereoDepth): noise
+    """The Gen3 vision module's depth errors on a perfect depth picture: noise
     growing with the square of the distance (stereo; half shared by neighbouring
     pixels), holes at jumps in depth and in patches with nothing to match, nothing
     nearer than 0.18 m. One frame, as the stream gives it."""

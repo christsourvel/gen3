@@ -2,8 +2,9 @@
 
 A general-purpose Python layer for the lab's Kinova Gen3 (7-DOF, vision module,
 Robotiq 2F-140): one interface (`gen3/arm.py`), backends behind it. Used by other
-repositories (first: `~/learn-BTs-from-video`'s `kinova_executor`), so keep it free
-of anything task- or project-specific.
+repositories (`~/learn-BTs-from-video`'s `kinova_executor`, and others that use
+`gen3.sim`, `camera`, `gripper`, `poses` and helpers of `place`), so keep it free of
+anything task- or project-specific.
 
 - `gen3/arm.py`: the interface and `Cancelled`. Motions block, return bool (why a False: `last_error`;
   the arm's `KServerException` is a False, not raised), take a
@@ -11,7 +12,7 @@ of anything task- or project-specific.
   Also `follow` (waypoints), `move_until_contact`/`send_twist` (velocity),
   `reachable`/`joints_for` (IK), `camera_intrinsics`; every backend owes them.
 - `gen3/poses.py`: grip point ↔ flange (`tcp_offset`), fingers-down angles
-  `(180, 0, yaw − 90)`. From the thesis; checked on the lab's arm (2026-11-24: a pick, the
+  `(180, 0, yaw − 90)`. Checked on the lab's arm (2026-11-24: a pick, the
   wrist camera's view of the fingers): the fingers close along the flange's x.
 - `gen3/kortex.py`: the Kortex Python API backend. `kortex_api` is imported only
   inside methods, so the package imports without it.
@@ -22,8 +23,8 @@ of anything task- or project-specific.
   on the flange (kortex_description), deproject/project/to_frame. Depth is 16-bit mm in
   GStreamer's RTP payload (`rtpgstdepay`): read through `gst-launch-1.0`, Kinova's driver's
   pipeline; `tests/gst/run.sh` checks it against a fake RTSP server in the image.
-- `gen3/sim.py` + `gen3/models/`: `make_arm("sim")`, MuJoCo: the 7-DOF arm (thesis model
-  from kortex_description), the 2F-140 (gen3/models/robotiq_2f140) mounted as the URDF does, cameras at
+- `gen3/sim.py` + `gen3/models/`: `make_arm("sim")`, MuJoCo: the 7-DOF arm (MuJoCo
+  Menagerie's, `gen3/models/README.md`), the 2F-140 (gen3/models/robotiq_2f140) mounted as the URDF does, cameras at
   CAMERA_MOUNTS with the D410 noise model. Moves like the Kortex controller (solve the
   whole path, refuse before moving). `time_scale=None`: time passes only inside waits
   (tests). Renderers are per thread and closed in their thread (else a segfault at exit).
@@ -40,7 +41,10 @@ of anything task- or project-specific.
   linkage) and the command for an opening (`closing_for`, `width_at`).
 - `gen3/place.py`: `python -m gen3.place "the red cube"`, an example on top of the interface,
   not part of it: a client of `gen3.serve`, Gemini (one call, `GEMINI_API_KEY`) boxes the
-  object, depth locates it, the arm picks it up asking before each motion.
+  object, depth locates it, the arm picks it up asking before each motion. Its helpers
+  are used by other projects, so they are kept working: `SPARE`, `HOVER`, `SCATTER`,
+  `GEMINI_URL`, `ask_box`, `surface_round`, `locate`, `rough`, `nearest_yaw`, `look`,
+  `centre_camera`, `_scaled`, `_save`.
 - The ROS 2 side (a `ros` backend on ros2_kortex + MoveIt 2, its Docker environment, and the Foxglove viewer) is on the `ros` branch, a MIGRATION TODO; main has no ROS.
 
 Environment: `kortex_api` 2.8.0 (the newest 2.x; 3.x is for Link arms, no TCP transport, refused by `connect()`) pins protobuf ≤ 3.20: pure Python above 3.10.

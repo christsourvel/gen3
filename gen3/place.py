@@ -56,9 +56,9 @@ from gen3.camera import MIN_DEPTH, deproject, depth_metres, project, to_frame
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
 HOVER = 0.10           # m above the object's top: where it stops for you to check
 SCATTER = 3.0          # depth points this many robust deviations above the table count as on it
-# m each side of the object the fingers open beyond its width: the thesis's
-# tolerance on where a part lies (takeover_kinova.authoring.TOLERANCE); the camera
-# measured the remote 3 mm narrow (its rounded edges) and placed it within 2 mm.
+# m each side of the object the fingers open beyond its width: a requirement, how far
+# an object may lie from where it was seen (1.5 cm); the camera measured the remote
+# 3 mm narrow (its rounded edges) and placed it within 2 mm.
 SPARE = 0.015
 
 
