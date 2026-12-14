@@ -45,8 +45,7 @@ from gen3.poses import rotation
 # The vision module sits as kortex_description puts it: checked on the lab's arm
 # (2026-11-24) by measuring one object from two hand positions 5 cm apart. With
 # these mounts the two agree within 2 mm; turned 90 deg either way, or 180, they
-# differ by 7-10 cm. (The gripper is turned a quarter turn from kortex_description,
-# the camera is not: gen3.sim.GRIPPER_TURN_DEG.)
+# differ by 7-10 cm.
 CAMERA_TURN_DEG = 0.0
 CAMERA_MOUNTS = {
     "color": ((0.0, 0.05639, -0.00305), (math.pi, math.pi, 0.0)),

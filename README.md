@@ -1,7 +1,8 @@
 # gen3
 
 A Kinova Gen3 (the lab's: 7-DOF) with a Robotiq gripper (the lab's: 2F-140) behind one Python interface, for any project
-that drives the lab's arm.
+that drives the lab's arm. Code: <https://github.com/christsourvel/gen3> (`main`: the Kortex
+API and MuJoCo backends; `ros`: also a ROS 2 backend and a Foxglove viewer, see below).
 
 ```python
 from gen3 import make_arm
@@ -15,7 +16,7 @@ with make_arm("kortex", ip="192.168.1.10", speed=0.05) as arm:   # stops and dis
 
 | Backend | What | State |
 |---|---|---|
-| `kortex` | Kinova's Kortex Python API: one "reach pose" action per move, the arm's own controller | Tested against a stand-in and with the real `kortex_api` 2.8.0 messages; **not yet run on the arm** |
+| `kortex` | Kinova's Kortex Python API: one "reach pose" action per move, the arm's own controller | Used on the lab's arm since 2026-11-24: moves, gripper, both camera streams, a camera-guided pick (`gen3.place`). Also tested against a stand-in and with the real `kortex_api` 2.8.0 messages. What is checked on the arm and what is not: [On the arm](#on-the-arm-checked-and-still-to-check) |
 | `sim` | A MuJoCo simulation of the same 7-DOF arm, 2F-140 and vision module (MuJoCo Menagerie's Gen3 7-DOF; the 2F-140 written from Robotiq's own description, its fingertips checked against Robotiq's manual: gen3/gripper.py), moving as the arm's controller does | Runs here (Apple Silicon); 23 tests: motions, refusals, cancelling, gripper, contact, camera geometry exact to a millimetre, a pick and place. Says nothing about the real arm |
 | `ros` | ros2_kortex + MoveIt 2, same interface (`gen3/ros.py`, `ros/arm.launch.py`, `docker/ros.Dockerfile`) | **MIGRATION TODO** ([ros/README.md](ros/README.md)): written, and passes against ros2_kortex's fake hardware (`tests/ros/run.sh`); never run on the arm. Its environment, `docker/ros2_kortex.Dockerfile`, is ROS 2 Jazzy with ros2_kortex's jazzy branch, what Kinova supports (the driver built from source: it is not on apt for Jazzy), and builds and runs on x86-64 and arm64 (`patch_arch.py` takes Kinova's arm64 library) |
 
@@ -134,6 +135,8 @@ as pure Python: the tests pass on 3.15 (`.venv`, the image) and kortex_api loads
 that removes that will break it.) The pin clashes with a newer protobuf, so it gets its own environment:
 
 ```bash
+git clone https://github.com/christsourvel/gen3 && cd gen3
+
 # a local venv (Python 3.12 or newer; 3.15 here)
 python3 -m venv .venv && .venv/bin/pip install -e . pytest \
   https://artifactory.kinovaapps.com/artifactory/generic-public/kortex/API/2.8.0/kortex_api-2.8.0.post5-py3-none-any.whl
@@ -184,7 +187,7 @@ thesis's sensor model); `camera_intrinsics()` describes the render exactly.
 With `time_scale=None` time passes only inside calls that wait (motions, the
 gripper, `arm.sleep()`), which makes tests exact and fast (the 23 take 3 s).
 
-What it cannot tell you: anything in "Before trusting it on the arm" below. The
+What it cannot tell you: anything in "On the arm" below. The
 conventions, gripper readings, force noise, camera offsets and depth quality are
 the model's.
 
@@ -215,7 +218,8 @@ Projects read it with `gen3.bringup.load()` and `table_z(cal, x, y)`.
 On the arm it asks before each descent (q stops). Hand on the e-stop, protection
 zones set, and pick a `--start-z` above the table. Redo it when the arm, the table or
 the fingertip pads change. Checked in the simulation (a touch on a 25 mm block reads
-25 mm, within 1 mm) and against the stand-in; not yet run on the arm.
+25 mm, within 1 mm) and against the stand-in. Its touches have not yet run on the arm
+(the camera's shift, measured by hand, is in the lab's file: see below).
 
 ## The arm over a socket (for a process that cannot load the Kortex API)
 
@@ -240,8 +244,25 @@ runs. Safety: it listens on this machine only (`127.0.0.1`; in a container `--ho
 0.0.0.0` published on `127.0.0.1`, which other containers still reach as
 `host.docker.internal`); a caller that goes away mid-motion (ends, crashes, loses the
 network) has the arm stopped at once; every Cartesian move is capped at `--speed`
-(0.05 m/s) and every joint move at `--joint-speed` (15 deg/s), both limits you choose. Tested against the stand-in and the simulated arm (`tests/test_remote.py`); not
-yet run on the arm.
+(0.05 m/s) and every joint move at `--joint-speed` (15 deg/s), both limits you choose. Tested against the stand-in and the simulated arm (`tests/test_remote.py`), and used
+on the lab's arm by `gen3.place`.
+
+## Picking up a named object (an example on top of the interface)
+
+```bash
+python -m gen3.place "the red cube" --look-only     # finds it and says where; no motion
+python -m gen3.place "the red cube"                 # and picks it up, asking before each motion
+```
+
+A client of `gen3.serve` (`--server`, default `localhost:9900`) that also reads the camera
+streams (`--ip`), so it runs where GStreamer is (the `gen3-kortex` image), with
+`GEMINI_API_KEY` set. It looks from where the arm is, then from straight above the
+object; a vision-language model (Gemini, one call) draws a box round the named object
+in the colour picture; the depth points in the box that stand above the surface round
+it give the object's centre, height and which way it lies; the hand stops 10 cm above
+it for you to check, goes down, closes across the object's short side, lifts, and goes
+Home. What it saw and decided is saved in `--out`. On the lab's arm it measured a remote
+control 3 mm narrower than it is (its rounded edges) and placed it within 2 mm.
 
 ## Testing without the arm
 
@@ -263,41 +284,51 @@ with standin() as fake:
 .venv/bin/python -m pytest -q tests
 ```
 
-## Before trusting it on the arm
+## On the arm: checked, and still to check
 
-Still to be checked on the real arm, once:
+Checked on the lab's arm (2026-11-24 to 2026-12-01). Dated notes in the code
+("2026-11-30: ...") record what the arm showed.
+
+- The angle convention: `move_to(point, yaw)` puts the fingers down and closing across
+  `yaw`. They close along the flange's x, as kortex_description mounts the 2F-140, and
+  `YAW_OFFSET_DEG = -90` holds (a pick, and the wrist camera's view of the fingers).
+- The finger values: 0 open, 1 closed. Fully open reads 0.009, fully closed on nothing
+  0.991 (`gen3.gripper.width_at`).
+- The camera mounts: kortex_description's. One object measured from two hand positions
+  5 cm apart agrees within 2 mm (turned 90 or 180 deg, 7-10 cm apart). This arm's camera
+  sits a further (5, 0, 10) mm off in the flange's frame, measured with a ruler and kept
+  as `camera_shift` in `calibration/gen3.json`, which `KortexArm` reads.
+- The depth stream and the geometry from it, end to end: `gen3.place` measured a remote
+  3 mm narrower than it is (its rounded edges) and placed it within 2 mm.
+- The arm's own settings, now handled in `gen3/kortex.py`: a tool set in the Web App
+  makes the arm report and take that point instead of the flange (gen3 reads it and
+  allows for it); the Web App's speed limits (0.1 m/s, 20 deg/s on the lab's arm) refuse
+  faster moves (gen3 keeps within them); Kinova's retract posture leaves joint 4 past its
+  limit, after which the arm refuses every move (gen3 turns it back first).
+
+Still to check:
 
 0. The arm's firmware (Web App, About). Kinova pairs firmware and API releases
    ([Kinova-kortex2_Gen3_G3L](https://github.com/Kinovarobotics/Kinova-kortex2_Gen3_G3L),
    release table): Gen3 firmware 2.8.0 goes with API 2.8.0, which gen3 uses. On
    older firmware, update it or install the matching API (firmware 2.5.2: API 2.6.0).
-1. The angle convention: `move_to(point, yaw)` puts the fingers down and closing across `yaw`.
-   **Suspect:** `poses.py` assumes the fingers close along the flange's y (`YAW_OFFSET_DEG
-   = -90`), but kortex_description mounts the gripper on `end_effector_link` unrotated
-   with its fingers on the link's x, and so does the simulation: there `move_to(p, 0)`
-   closes the fingers along the base's y, a quarter turn from what is meant. If the
-   arm agrees, `YAW_OFFSET_DEG` becomes 0. (The simulated Home reports the tool angles
-   (90, 0, 90) Kortex reports there, so the URDF's tool frame looks like Kortex's.)
-2. The finger values: 0 open, 1 closed. Kinova's own example (106-Gripper_command)
-   uses the same convention, position mode, finger_identifier 1.
-3. The `holding_range`: close on nothing (the bringup does), and on the thinnest object you grasp.
-4. The frame `tool_force()` is reported in.
-5. The rest posture (`REST_7DOF`, Kinova's retract posture from the Menagerie model).
-6. `move_until_contact`: the estimated force's noise at rest and while moving, to
-   set `force` (8 N is a guess), and how far past contact the arm presses at 2 cm/s
-   (the bringup measures the noise and a touch's speed effect).
-7. `follow` with a `blend`: the arm accepts the trajectory, and the corners it cuts.
-8. `camera_intrinsics()` against the stream: the picture's size is the reported
+1. The `holding_range` (0.05, 0.90 by default): closing on nothing reads 0.991; still to
+   close on the thinnest object you grasp.
+2. The frame `tool_force()` is reported in.
+3. The rest posture (`REST_7DOF`, Kinova's retract posture from the Menagerie model, joint
+   4 at -146 deg: within its limit of 147.8).
+4. `move_until_contact` and the bringup's touches: the estimated force's noise at rest
+   and while moving, to set `force` (8 N is a guess), and how far past contact the arm
+   presses at 2 cm/s.
+5. `follow` with a `blend`: the arm accepts the trajectory, and the corners it cuts.
+6. `camera_intrinsics()` against the stream: the picture's size is the reported
    resolution (else pass the width to `camera_matrix`).
-9. `status()["protection_zones"]` lists the zones set in the Web App.
-10. The depth stream: `DepthStream` gives frames at the size `camera_intrinsics("depth")`
-    reports, and a flat table comes out flat in the base frame (`deproject`,
-    `to_frame`, `camera_pose("depth")`) at its measured height.
-11. The camera frames: x to the right of the picture and y down (an object moved
-    along the base's x moves the way `project()` says), and the depth camera's offset
-    from the colour one: kortex_description (27.5, 9.6 mm), Kinova's vision driver
-    (19.5, 5 mm) and the arm's `camera_extrinsics()` disagree; overlay depth edges
-    on the colour picture to see which holds.
+7. `status()["protection_zones"]` lists the zones set in the Web App.
+8. A flat table comes out flat in the base frame (`deproject`, `to_frame`,
+   `camera_pose("depth")`) at its measured height.
+9. The depth camera's offset from the colour one: kortex_description (27.5, 9.6 mm),
+   Kinova's vision driver (19.5, 5 mm) and the arm's `camera_extrinsics()` disagree;
+   overlay depth edges on the colour picture to see which holds.
 
 Start with `speed=0.05` and protection zones set in the Web App.
 
