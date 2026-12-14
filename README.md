@@ -16,7 +16,7 @@ with make_arm("kortex", ip="192.168.1.10", speed=0.05) as arm:   # stops and dis
 | Backend | What | State |
 |---|---|---|
 | `kortex` | Kinova's Kortex Python API: one "reach pose" action per move, the arm's own controller | Tested against a stand-in and with the real `kortex_api` 2.8.0 messages; **not yet run on the arm** |
-| `sim` | A MuJoCo simulation of the same 7-DOF arm, 2F-140 and vision module (MuJoCo Menagerie's Gen3 7-DOF; the 2F-140 written from Robotiq's own description, its fingertips checked against Robotiq's manual: gen3/gripper.py), moving as the arm's controller does | Runs here (Apple Silicon); 21 tests: motions, refusals, cancelling, gripper, contact, camera geometry exact to a millimetre, a pick and place. Says nothing about the real arm |
+| `sim` | A MuJoCo simulation of the same 7-DOF arm, 2F-140 and vision module (MuJoCo Menagerie's Gen3 7-DOF; the 2F-140 written from Robotiq's own description, its fingertips checked against Robotiq's manual: gen3/gripper.py), moving as the arm's controller does | Runs here (Apple Silicon); 23 tests: motions, refusals, cancelling, gripper, contact, camera geometry exact to a millimetre, a pick and place. Says nothing about the real arm |
 
 The ROS 2 side (a `ros` backend on ros2_kortex + MoveIt 2, its Docker environment, and the Foxglove viewer) is on the `ros` branch, a MIGRATION TODO; main has no ROS.
 
@@ -155,7 +155,7 @@ thesis's sensor model); `camera_intrinsics()` describes the render exactly.
 `follow`'s `blend` is not simulated (it stops at each pose).
 
 With `time_scale=None` time passes only inside calls that wait (motions, the
-gripper, `arm.sleep()`), which makes tests exact and fast (the 21 take 3 s).
+gripper, `arm.sleep()`), which makes tests exact and fast (the 23 take 3 s).
 
 What it cannot tell you: anything in "Before trusting it on the arm" below. The
 conventions, gripper readings, force noise, camera offsets and depth quality are
