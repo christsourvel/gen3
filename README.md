@@ -74,7 +74,7 @@ so it runs next to whatever drives the arm.
 
 ```bash
 docker build -f docker/ros2_kortex.Dockerfile -t gen3-ros2-kortex .   # once, about 10 min (ROS 2 Jazzy)
-docker compose -f docker/compose.yaml up viewer                         # the arm at 192.168.1.10
+docker compose -f docker/compose.yaml up viewer                         # the arm at 192.168.1.10 (image gen3-ros, shared with the ros backend)
 GEN3_SOURCE=fake docker compose -f docker/compose.yaml up viewer        # no arm: a moving arm, test picture
 ```
 

@@ -5,10 +5,10 @@
 # Layouts -> Import viewer/foxglove_layout.json.
 services:
   viewer:
-    image: gen3-viewer
+    image: gen3-ros
     build:
       context: ..
-      dockerfile: docker/viewer.Dockerfile
+      dockerfile: docker/ros.Dockerfile   # FROM gen3-ros2-kortex: build that first
     ports:
       - "8765:8765"          # Foxglove WebSocket
     command: >

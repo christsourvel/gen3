@@ -18,14 +18,13 @@ from launch_ros.substitutions import FindPackageShare
 def generate_launch_description():
     source = LaunchConfiguration("source")
     ip = LaunchConfiguration("ip")
-    dof = LaunchConfiguration("dof")
     port = LaunchConfiguration("port")
 
     # the same model ros2_kortex's bringup builds, without its hardware plugin settings
     description = Command([
         PathJoinSubstitution([FindExecutable(name="xacro")]), " ",
         PathJoinSubstitution([FindPackageShare("kortex_description"), "robots", "kinova.urdf.xacro"]),
-        " name:=kinova arm:=gen3 dof:=", dof, " prefix:=\"\" robot_ip:=", ip,
+        " name:=kinova arm:=gen3 dof:=7 prefix:=\"\" robot_ip:=", ip,
         " use_fake_hardware:=true fake_sensor_commands:=false gripper:=robotiq_2f_140",
         " use_internal_bus_gripper_comm:=false gripper_max_velocity:=100.0",
         " gripper_max_force:=100.0 gripper_joint_name:=finger_joint vision:=true",
@@ -34,13 +33,13 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("source", default_value="arm", description="arm, fake or standin"),
         DeclareLaunchArgument("ip", default_value="192.168.1.10"),
-        DeclareLaunchArgument("dof", default_value="7"),
         DeclareLaunchArgument("port", default_value="8765", description="Foxglove WebSocket port"),
         Node(package="robot_state_publisher", executable="robot_state_publisher",
              parameters=[{"robot_description": ParameterValue(description, value_type=str)}]),
         ExecuteProcess(
             cmd=["/opt/gen3-venv/bin/python", "/opt/gen3/viewer/gen3_viewer.py",
                  "--source", source, "--ip", ip],
+            additional_env={"PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": "python"},
             output="screen"),
         Node(package="foxglove_bridge", executable="foxglove_bridge",
              parameters=[{"port": ParameterValue(port, value_type=int), "address": "0.0.0.0",
