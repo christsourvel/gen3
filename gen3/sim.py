@@ -12,7 +12,7 @@ What it is for: code that drives the arm and looks through its camera runs here
 unchanged, before and between sessions on the arm. What it is not: a check of
 anything about the real arm. The angle convention, the gripper's readings, the
 force estimate's noise, the cameras' offsets and the depth's quality are the
-model's here, and are to be measured on the arm (README, "Before trusting it").
+model's here, and are to be measured on the arm (README, "On the arm").
 
 The world: the arm stands at ``base`` (the caller's frame is the world's) on a
 table whose top is level with the base, ``table`` = ((x min, x max), (y min,
