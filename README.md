@@ -25,7 +25,8 @@ and does not take the Kortex API's high-level actions.
 
 ## The interface (`gen3.arm.Arm`)
 
-- `reach(pose)`, `move_to(point, yaw)`, `move_joints(degrees)`, `home()`, `rest()`, `stop()`
+- `reach(pose)`, `move_to(point, yaw)`, `move_joints(degrees)`, `home()`, `stop()`;
+  `rest()` (Kinova's retract posture) on every backend, not on the base class
 - `follow(poses, blend)`: several poses as one motion, corners rounded off within
   `blend` m; the arm checks the whole path first and does not move if any of it is
   out of reach
@@ -37,11 +38,14 @@ and does not take the Kortex API's high-level actions.
   (the end pose only, not the way there). `grip_pose(point, yaw)` is the pose
   `move_to` goes to, for these and `follow`
 - `set_gripper(position)`, `gripper_position()`, `holding()`
-- `tool_pose()`, `tool_point()`, `tool_force()`
+- `tool_pose()`, `tool_point()`, `tool_force()`, `joint_positions()` (degrees, base to wrist)
 - `camera_intrinsics(sensor)`: the vision module's calibration as the arm stores it
   (`gen3.camera.camera_matrix()` makes OpenCV's K and distortion of it);
-  `camera_extrinsics()`: its depth-colour calibration; `camera_pose(sensor)`: the
-  camera's optical frame in the base frame now (4x4)
+  `camera_pose(sensor)`: the camera's optical frame in the base frame now (4x4);
+  `color_stream()`, `depth_stream()`: the two streams, read in a thread (`latest()`,
+  `wait_newer(t)`). `camera_extrinsics()` (its depth-colour calibration) and the streams
+  are on the `kortex`, `sim` and `ros` backends, not over the socket (`RemoteArm`: read
+  the streams with `gen3.camera` instead)
 - `status()` (arm state, servoing mode, firmware, API version, protection zones, pose, gripper; read-only, for a pre-flight check), `ready()`, `clear_faults()`
 
 Each comes from one of Kinova's examples in
@@ -180,9 +184,22 @@ protection zone (`zones=`) is refused unmoved, as the arm refuses. The joints ar
 position servos with the weight compensated, so the arm pushes on what it meets
 with bounded force, and `tool_force()` is the contact force on the hand. The
 cameras render where `CAMERA_MOUNTS` puts them at the vision module's default
-sizes and fields of view, depth with the D410's errors (`depth_noise`, the
-thesis's sensor model); `camera_intrinsics()` describes the render exactly.
+sizes and fields of view, depth with the D410's errors (`depth_noise`, a
+stereo sensor model); `camera_intrinsics()` describes the render exactly.
 `follow`'s `blend` is not simulated (it stops at each pose).
+
+Beyond the arm's calls, the simulation sets scenes up and tells the truth:
+
+- `add_box`, `add_cylinder`, `add_compound` (several boxes and cylinders as one object:
+  a ring round a hole, a base with a pole; `free=False` fixes it to the table),
+  `place_object` (put an object somewhere, at rest; `angles_deg` for on its side or
+  upside down), `remove`, `objects()`
+- `add_weld`, `set_weld`, `weld_on`: a weld between two objects, switched on and off (a
+  lid that clips onto its box)
+- `object_pose(name)`: where an object really is, to check perception against
+- `add_camera`, `render_view`, `view_camera`: fixed cameras on the scene (figures,
+  watching a run); `render(sensor)`: one wrist-camera picture now
+- `view()`: MuJoCo's window (macOS: run with `mjpython`); `sleep`, `now`: simulated time
 
 With `time_scale=None` time passes only inside calls that wait (motions, the
 gripper, `arm.sleep()`), which makes tests exact and fast (the 23 take 3 s).
@@ -264,6 +281,10 @@ it for you to check, goes down, closes across the object's short side, lifts, an
 Home. What it saw and decided is saved in `--out`. On the lab's arm it measured a remote
 control 3 mm narrower than it is (its rounded edges) and placed it within 2 mm.
 
+Other projects use its pieces (`centre_camera`, `locate`,
+`rough`, `surface_round`, `ask_box`, `look`, `nearest_yaw`, `SPARE`, `HOVER`, `SCATTER`),
+so a change to them is a change to an interface, not to an example.
+
 ## Testing without the arm
 
 `gen3.testing.standin()` replaces `kortex_api` with a stand-in arm (motions that
@@ -331,10 +352,3 @@ Still to check:
    overlay depth edges on the colour picture to see which holds.
 
 Start with `speed=0.05` and protection zones set in the Web App.
-
-## Origin
-
-The pose conventions and the 7-DOF rest posture come from the diploma thesis's
-`takeover_kinova/kortex.py`. Added here: motions that can be cancelled, gripper
-waits that end when the fingers stop, a holding range (that check treated an open
-gripper as holding something), and the stand-in.

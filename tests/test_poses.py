@@ -14,7 +14,7 @@ def test_fingers_down_points_the_tool_z_down():
 
 def test_fingers_down_closes_across_yaw():
     # fingers close along the flange's y: with yaw 0 that is the base's x axis
-    # (the thesis's convention: yaw is the direction across which they close)
+    # (the convention: yaw is the direction across which they close)
     for yaw in (0.0, math.pi / 4, -1.0):
         closing = rotation(fingers_down(yaw)) @ [0, 1, 0]
         assert abs(closing @ [math.cos(yaw), math.sin(yaw), 0]) == pytest.approx(1.0)

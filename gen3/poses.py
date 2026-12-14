@@ -22,8 +22,8 @@ fingers then close along yaw - 90 deg, at right angles to yaw:
     angles = (180, 0, yaw - 90) degrees,
 
 which makes the flange sit tcp_offset straight above the grip point. These come
-from the arm model (the diploma thesis checked them against its MuJoCo model
-in four poses), and the lab's arm agrees (2026-11-24).
+from the arm model (checked against the MuJoCo model in four poses), and the lab's
+arm agrees (2026-11-24).
 """
 
 import math
